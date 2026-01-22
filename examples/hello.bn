@@ -1,0 +1,6 @@
+fn add(a, b) {
+  return a + b;
+}
+
+bunny.squeak();
+std.io.println(add(5, 10));
