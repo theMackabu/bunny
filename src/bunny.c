@@ -1,25 +1,9 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "std.h"
 #include "utils.h"
 #include "runtime.h"
-
-static bunny_t fn_print(VM* vm, bunny_t* args, int argc) {
-  each_arg(i, args, argc) {
-    if (i > 0) printf(" ");
-    printf("%d", arg(i));
-  }
-  return Bunny.nil();
-}
-
-static bunny_t fn_println(VM* vm, bunny_t* args, int argc) {
-  each_arg(i, args, argc) {
-    if (i > 0) printf(" ");
-    printf("%d", arg(i));
-  }
-  printf("\n");
-  return Bunny.nil();
-}
 
 static char *read_file(const char *filename, size_t *len) {
   FILE *fp = fopen(filename, "rb");
@@ -64,6 +48,12 @@ int main(int argc, char** argv) {
   
   Bunny.fn(io, "print", fn_print);
   Bunny.fn(io, "println", fn_println);
+  
+  Module* mem = Bunny.module(std, "mem");
+  Bunny.fn(mem, "stress", fn_stress_gc);
+  Bunny.fn(mem, "info", fn_gc_info);
+  Bunny.fn(mem, "collect", fn_gc_collect);
+  
   Bunny.compile(); if (debug) Bunny.debug();
   
   Bunny.run();

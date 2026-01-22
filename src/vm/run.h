@@ -3,13 +3,14 @@
 
 #include "types.h"
 #include "stack.h"
+#include "gc.h"
 
 void run_vm(VM* vm) {
   int pc = vm->entry_point;
   int fp = 0;
   
   static void* dispatch[] = {
-    &&op_const, &&op_load, &&op_add, &&op_call,
+    &&op_const, &&op_string, &&op_load, &&op_add, &&op_call,
     &&op_return, &&op_extern, &&op_halt
   };
   
@@ -19,7 +20,14 @@ void run_vm(VM* vm) {
   DISPATCH();
   
   op_const: {
-    vm_push(vm, (bunny_t){vm->code[pc].operand});
+    vm_push(vm, bunny_num(vm->code[pc].operand));
+    NEXT();
+  }
+  
+  op_string: {
+    char* str = vm->strings[vm->code[pc].operand];
+    ObjString* obj = gc_string(vm, str, strlen(str));
+    vm_push(vm, bunny_obj((Obj*)obj));
     NEXT();
   }
   
@@ -31,7 +39,7 @@ void run_vm(VM* vm) {
   op_add: {
     bunny_t b = vm_pop(vm);
     bunny_t a = vm_pop(vm);
-    vm_push(vm, (bunny_t){a.value + b.value});
+    vm_push(vm, bunny_num(bunny_as_int(a) + bunny_as_int(b)));
     NEXT();
   }
   

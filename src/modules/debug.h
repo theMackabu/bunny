@@ -23,6 +23,7 @@ static void ast_print(ASTNode* node, int indent) {
     [NODE_CALL] = &&ast_call,
     [NODE_BINARY] = &&ast_binary,
     [NODE_NUMBER] = &&ast_number,
+    [NODE_STRING] = &&ast_string,
     [NODE_IDENT] = &&ast_ident,
     [NODE_EXPR_STMT] = &&ast_expr_stmt
   };
@@ -72,6 +73,11 @@ static void ast_print(ASTNode* node, int indent) {
     return;
   }
 
+  ast_string: {
+    printf("String: \"%s\"\n", node->as.string);
+    return;
+  }
+
   ast_ident: {
     printf("Ident: %s\n", node->as.ident);
     return;
@@ -88,7 +94,7 @@ static void ast_print(ASTNode* node, int indent) {
 }
 
 static void print_bytecode(VM* vm) {
-  static const char* names[] = {"CONST", "LOAD", "ADD", "CALL", "RETURN", "EXTERN", "HALT"};
+  static const char* names[] = {"CONST", "STRING", "LOAD", "ADD", "CALL", "RETURN", "EXTERN", "HALT"};
   
   printf("\nbytecode:\n");
   range(i, vm->code_size) {
@@ -107,6 +113,41 @@ static void print_bytecode(VM* vm) {
   printf("\n");
 }
 
+static void print_gc(VM* vm) {
+  printf("gc:\n");
+  printf("  bytes_allocated: %zu\n", vm->gc.bytes_allocated);
+  printf("  next_gc: %zu\n", vm->gc.next_gc);
+  
+  int obj_count = 0, strings = 0, arrays = 0;
+  Obj* obj = vm->gc.objects;
+  while (obj) {
+    obj_count++;
+    if (obj->type == OBJ_STRING) strings++;
+    else if (obj->type == OBJ_ARRAY) arrays++;
+    obj = obj->next;
+  }
+  printf("  objects: %d (strings=%d, arrays=%d)\n\n", obj_count, strings, arrays);
+}
+
+static void print_arena(Arena* a, const char* name) {
+  int block_count = 0;
+  size_t total_cap = 0, total_used = 0;
+  ArenaBlock* block = a->head;
+  
+  while (block) {
+    block_count++;
+    total_cap += block->cap;
+    total_used += block->used;
+    block = block->next;
+  }
+  
+  printf(
+  "%s arena: %d blocks, %zu/%zu bytes (%.1f%%)\n", 
+      name, block_count, total_used, total_cap, 
+      total_cap ? (100.0 * total_used / total_cap) : 0
+ );
+}
+
 static inline void print_debug(const char* source, ASTNode* ast, ASTStats stats, VM* vm, double startup_ms) {
   printf("startup: %.3fms\n\n", startup_ms);
   printf("source:\n%s\n\n", source);
@@ -114,6 +155,8 @@ static inline void print_debug(const char* source, ASTNode* ast, ASTStats stats,
   
   ast_print(ast, 0);
   print_bytecode(vm);
+  print_arena(&vm->arena, "vm");
+  print_gc(vm);
 }
 
 #endif

@@ -7,10 +7,13 @@
 #include "types.h"
 #include "utils.h"
 
-VM* vm_create(int code_cap, int stack_cap) {
+VM* vm_create(int code_cap, int stack_cap, Arena* parse_arena) {
   VM* vm = malloc(sizeof(VM));
-  vm->code = malloc(sizeof(Instruction) * code_cap);
   
+  arena_init(&vm->arena, 4096);
+  gc_init(&vm->gc);
+  
+  vm->code = ARENA_NEW_N(&vm->arena, Instruction, code_cap);
   vm->code_size = 0;
   vm->entry_point = 0;
   
@@ -20,19 +23,33 @@ VM* vm_create(int code_cap, int stack_cap) {
   vm->call_stack = malloc(sizeof(int) * 64);
   vm->csp = 0;
   
-  vm->functions = malloc(sizeof(Function) * 16);
+  vm->functions = ARENA_NEW_N(&vm->arena, Function, 16);
   vm->func_count = 0;
+  vm->func_cap = 16;
   
-  vm->root = (Module){ strdup(""), NULL, 0, 0, NULL, 0, 0 };
+  vm->root = (Module){arena_strdup(&vm->arena, ""), NULL, 0, 0, NULL, 0, 0};
   vm->cfuncs = NULL;
   vm->cfunc_count = 0;
   vm->cfunc_cap = 0;
+  vm->strings = NULL;
+  vm->string_count = 0;
+  vm->string_cap = 0;
   vm->error = NULL;
   
   return vm;
 }
 
-Module* vm_module(Module* parent, const char* name) {
+int vm_add_string(VM* vm, const char* str) {
+  if (vm->string_count >= vm->string_cap) {
+    int new_cap = vm->string_cap ? vm->string_cap * 2 : 8;
+    vm->strings = ARENA_GROW(&vm->arena, vm->strings, vm->string_count, new_cap, char*);
+    vm->string_cap = new_cap;
+  }
+  vm->strings[vm->string_count] = arena_strdup(&vm->arena, str);
+  return vm->string_count++;
+}
+
+Module* vm_module(VM* vm, Module* parent, const char* name) {
   char path[256];
   if (parent->name[0]) snprintf(path, sizeof(path), "%s.%s", parent->name, name);
   else snprintf(path, sizeof(path), "%s", name);
@@ -42,12 +59,13 @@ Module* vm_module(Module* parent, const char* name) {
   }
   
   if (parent->child_count >= parent->child_cap) {
-    parent->child_cap = parent->child_cap ? parent->child_cap * 2 : 4;
-    parent->children = realloc(parent->children, sizeof(Module) * parent->child_cap);
+    int new_cap = parent->child_cap ? parent->child_cap * 2 : 4;
+    parent->children = ARENA_GROW(&vm->arena, parent->children, parent->child_count, new_cap, Module);
+    parent->child_cap = new_cap;
   }
   
   Module* child = &parent->children[parent->child_count++];
-  *child = (Module){ strdup(path), NULL, 0, 0, NULL, 0, 0 };
+  *child = (Module){arena_strdup(&vm->arena, path), NULL, 0, 0, NULL, 0, 0};
   return child;
 }
 
@@ -56,20 +74,22 @@ void vm_fn(VM* vm, Module* m, const char* name, cfunc_fn fn) {
   if (m->name[0]) snprintf(path, sizeof(path), "%s.%s", m->name, name);
   else snprintf(path, sizeof(path), "%s", name);
   
-  cfunc* f = malloc(sizeof(cfunc));
+  cfunc* f = ARENA_NEW(&vm->arena, cfunc);
   f->name = name;
-  f->path = strdup(path);
+  f->path = arena_strdup(&vm->arena, path);
   f->call = fn;
   
   if (m->func_count >= m->func_cap) {
-    m->func_cap = m->func_cap ? m->func_cap * 2 : 4;
-    m->funcs = realloc(m->funcs, sizeof(cfunc*) * m->func_cap);
+    int new_cap = m->func_cap ? m->func_cap * 2 : 4;
+    m->funcs = ARENA_GROW(&vm->arena, m->funcs, m->func_count, new_cap, cfunc*);
+    m->func_cap = new_cap;
   }
   m->funcs[m->func_count++] = f;
   
   if (vm->cfunc_count >= vm->cfunc_cap) {
-    vm->cfunc_cap = vm->cfunc_cap ? vm->cfunc_cap * 2 : 8;
-    vm->cfuncs = realloc(vm->cfuncs, sizeof(cfunc*) * vm->cfunc_cap);
+    int new_cap = vm->cfunc_cap ? vm->cfunc_cap * 2 : 8;
+    vm->cfuncs = ARENA_GROW(&vm->arena, vm->cfuncs, vm->cfunc_count, new_cap, cfunc*);
+    vm->cfunc_cap = new_cap;
   }
   vm->cfuncs[vm->cfunc_count++] = f;
 }
@@ -103,31 +123,10 @@ bunny_t bunny_call(VM* vm, const char* path, bunny_t* args, int argc) {
   return vm->cfuncs[idx]->call(vm, args, argc);
 }
 
-static void module_free(Module* m) {
-  range(i, m->child_count) module_free(&m->children[i]);
-  range(i, m->func_count) {
-    free((void*)m->funcs[i]->path);
-    free(m->funcs[i]);
-  }
-  free(m->children);
-  free(m->funcs);
-  free(m->name);
-}
-
-static void strings_free(VM* vm) {
-  range(i, vm->func_count) {
-    free(vm->functions[i].name);
-    free_strings(vm->functions[i].param_names, vm->functions[i].params);
-  }
-}
-
 void vm_free(VM* vm) {
-  strings_free(vm);
-  module_free(&vm->root);
+  gc_free_all(&vm->gc);
+  arena_free(&vm->arena);
   
-  free(vm->cfuncs);
-  free(vm->functions);
-  free(vm->code);
   free(vm->stack);
   free(vm->call_stack);
   free(vm);

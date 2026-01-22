@@ -11,13 +11,13 @@ static inline void skip(Lexer* lex, TokenType type) {
 }
 
 static ASTNode* parse_call_ast(Lexer* lex, char* name) {
-  ASTNode* node = ast_alloc(NODE_CALL);
+  ASTNode* node = ast_alloc(lex->arena, NODE_CALL);
   node->as.call.name = name;
-  node_list_init(&node->as.call.args);
+  node_list_init(lex->arena, &node->as.call.args);
   
   skip(lex, TOK_LPAREN);
   while (lex->current.type != TOK_RPAREN && lex->current.type != TOK_EOF) {
-    node_list_push(&node->as.call.args, parse_expr_ast(lex));
+    node_list_push(lex->arena, &node->as.call.args, parse_expr_ast(lex));
     skip(lex, TOK_COMMA);
   }
   skip(lex, TOK_RPAREN);
@@ -28,16 +28,24 @@ static ASTNode* parse_call_ast(Lexer* lex, char* name) {
 static ASTNode* parse_primary_ast(Lexer* lex) {
   static void* dispatch[] = {
     [TOK_NUMBER] = &&parse_number,
+    [TOK_STRING] = &&parse_string,
     [TOK_IDENT] = &&parse_ident
   };
 
-  if (lex->current.type == TOK_NUMBER || lex->current.type == TOK_IDENT)
+  if (lex->current.type == TOK_NUMBER || lex->current.type == TOK_STRING || lex->current.type == TOK_IDENT)
     goto *dispatch[lex->current.type];
   return NULL;
 
   parse_number: {
-    ASTNode* node = ast_alloc(NODE_NUMBER);
+    ASTNode* node = ast_alloc(lex->arena, NODE_NUMBER);
     node->as.number = lex->current.num_value;
+    lexer_advance(lex);
+    return node;
+  }
+
+  parse_string: {
+    ASTNode* node = ast_alloc(lex->arena, NODE_STRING);
+    node->as.string = arena_strdup(lex->arena, lex->current.value);
     lexer_advance(lex);
     return node;
   }
@@ -46,7 +54,7 @@ static ASTNode* parse_primary_ast(Lexer* lex) {
     char* name = parse_qualified_name(lex);
     if (lex->current.type == TOK_LPAREN)
       return parse_call_ast(lex, name);
-    ASTNode* node = ast_alloc(NODE_IDENT);
+    ASTNode* node = ast_alloc(lex->arena, NODE_IDENT);
     node->as.ident = name;
     return node;
   }
@@ -57,7 +65,7 @@ static ASTNode* parse_expr_ast(Lexer* lex) {
   
   while (lex->current.type == TOK_PLUS) {
     skip(lex, TOK_PLUS);
-    ASTNode* binary = ast_alloc(NODE_BINARY);
+    ASTNode* binary = ast_alloc(lex->arena, NODE_BINARY);
     binary->as.binary.op = '+';
     binary->as.binary.left = left;
     binary->as.binary.right = parse_primary_ast(lex);
@@ -70,14 +78,14 @@ static ASTNode* parse_expr_ast(Lexer* lex) {
 static ASTNode* parse_stmt_ast(Lexer* lex) {
   if (lex->current.type == TOK_RETURN) {
     skip(lex, TOK_RETURN);
-    ASTNode* node = ast_alloc(NODE_RETURN);
+    ASTNode* node = ast_alloc(lex->arena, NODE_RETURN);
     node->as.ret.expr = parse_expr_ast(lex);
     skip(lex, TOK_SEMICOLON);
     return node;
   }
   
   if (lex->current.type == TOK_IDENT) {
-    ASTNode* stmt = ast_alloc(NODE_EXPR_STMT);
+    ASTNode* stmt = ast_alloc(lex->arena, NODE_EXPR_STMT);
     stmt->as.expr_stmt = parse_expr_ast(lex);
     skip(lex, TOK_SEMICOLON);
     return stmt;
@@ -87,12 +95,12 @@ static ASTNode* parse_stmt_ast(Lexer* lex) {
 }
 
 static ASTNode* parse_block_ast(Lexer* lex) {
-  ASTNode* block = ast_alloc(NODE_PROGRAM);
-  node_list_init(&block->as.program);
+  ASTNode* block = ast_alloc(lex->arena, NODE_PROGRAM);
+  node_list_init(lex->arena, &block->as.program);
   
   while (lex->current.type != TOK_RBRACE && lex->current.type != TOK_EOF) {
     ASTNode* stmt = parse_stmt_ast(lex);
-    if (stmt) node_list_push(&block->as.program, stmt);
+    if (stmt) node_list_push(lex->arena, &block->as.program, stmt);
   }
   
   return block;
@@ -101,21 +109,25 @@ static ASTNode* parse_block_ast(Lexer* lex) {
 static ASTNode* parse_func_ast(Lexer* lex) {
   skip(lex, TOK_FN);
   
-  ASTNode* node = ast_alloc(NODE_FUNC_DEF);
-  node->as.func_def.name = strdup(lex->current.value);
+  ASTNode* node = ast_alloc(lex->arena, NODE_FUNC_DEF);
+  node->as.func_def.name = arena_strdup(lex->arena, lex->current.value);
   skip(lex, TOK_IDENT);
   skip(lex, TOK_LPAREN);
   
   int param_cap = 4;
-  node->as.func_def.params = malloc(sizeof(char*) * param_cap);
+  node->as.func_def.params = ARENA_NEW_N(lex->arena, char*, param_cap);
   node->as.func_def.param_count = 0;
   
   while (lex->current.type == TOK_IDENT) {
     if (node->as.func_def.param_count >= param_cap) {
-      param_cap *= 2;
-      node->as.func_def.params = realloc(node->as.func_def.params, sizeof(char*) * param_cap);
+      int new_cap = param_cap * 2;
+      node->as.func_def.params = ARENA_GROW(
+        lex->arena, node->as.func_def.params, 
+        node->as.func_def.param_count, new_cap, char*
+      );
+      param_cap = new_cap;
     }
-    node->as.func_def.params[node->as.func_def.param_count++] = strdup(lex->current.value);
+    node->as.func_def.params[node->as.func_def.param_count++] = arena_strdup(lex->arena, lex->current.value);
     skip(lex, TOK_IDENT);
     skip(lex, TOK_COMMA);
   }
@@ -129,14 +141,14 @@ static ASTNode* parse_func_ast(Lexer* lex) {
 }
 
 ASTNode* parse_program_ast(Lexer* lex) {
-  ASTNode* program = ast_alloc(NODE_PROGRAM);
-  node_list_init(&program->as.program);
+  ASTNode* program = ast_alloc(lex->arena, NODE_PROGRAM);
+  node_list_init(lex->arena, &program->as.program);
   
   while (lex->current.type != TOK_EOF) {
     ASTNode* node = lex->current.type == TOK_FN
       ? parse_func_ast(lex)
       : parse_stmt_ast(lex);
-    if (node) node_list_push(&program->as.program, node);
+    if (node) node_list_push(lex->arena, &program->as.program, node);
   }
   
   return program;

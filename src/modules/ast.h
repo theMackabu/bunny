@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "utils.h"
+#include "vm/mem.h"
 
 typedef enum {
   NODE_PROGRAM,
@@ -14,6 +15,7 @@ typedef enum {
   NODE_CALL,
   NODE_BINARY,
   NODE_NUMBER,
+  NODE_STRING,
   NODE_IDENT,
   NODE_EXPR_STMT
 } NodeType;
@@ -57,97 +59,32 @@ struct ASTNode {
     CallNode call;
     BinaryNode binary;
     int number;
+    char* string;
     char* ident;
     ASTNode* expr_stmt;
   } as;
 };
 
-static inline void node_list_init(NodeList* list) {
+static inline void node_list_init(Arena* a, NodeList* list) {
   list->cap = 8;
   list->count = 0;
-  list->items = malloc(sizeof(ASTNode*) * list->cap);
+  list->items = ARENA_NEW_N(a, ASTNode*, 8);
 }
 
-static inline void node_list_push(NodeList* list, ASTNode* node) {
+static inline void node_list_push(Arena* a, NodeList* list, ASTNode* node) {
   if (list->count >= list->cap) {
-    list->cap *= 2;
-    list->items = realloc(list->items, sizeof(ASTNode*) * list->cap);
+    int new_cap = list->cap * 2;
+    list->items = ARENA_GROW(a, list->items, list->count, new_cap, ASTNode*);
+    list->cap = new_cap;
   }
   list->items[list->count++] = node;
 }
 
-static inline ASTNode* ast_alloc(NodeType type) {
-  ASTNode* node = calloc(1, sizeof(ASTNode));
+static inline ASTNode* ast_alloc(Arena* a, NodeType type) {
+  ASTNode* node = ARENA_NEW(a, ASTNode);
+  memset(node, 0, sizeof(ASTNode));
   node->type = type;
   return node;
-}
-
-static void ast_free(ASTNode* node);
-
-static void node_list_free(NodeList* list) {
-  range(i, list->count) ast_free(list->items[i]);
-  free(list->items);
-}
-
-static void ast_free(ASTNode* node) {
-  if (!node) return;
-  
-  static void* dispatch[] = {
-    [NODE_PROGRAM] = &&free_program,
-    [NODE_FUNC_DEF] = &&free_func_def,
-    [NODE_RETURN] = &&free_return,
-    [NODE_CALL] = &&free_call,
-    [NODE_BINARY] = &&free_binary,
-    [NODE_IDENT] = &&free_ident,
-    [NODE_EXPR_STMT] = &&free_expr_stmt,
-    [NODE_NUMBER] = &&done
-  };
-
-  goto *dispatch[node->type];
-
-  free_program: {
-    node_list_free(&node->as.program);
-    goto done;
-  }
-
-  free_func_def: {
-    free(node->as.func_def.name);
-    range(i, node->as.func_def.param_count)
-      free(node->as.func_def.params[i]);
-    free(node->as.func_def.params);
-    ast_free(node->as.func_def.body);
-    goto done;
-  }
-
-  free_return: {
-    ast_free(node->as.ret.expr);
-    goto done;
-  }
-
-  free_call: {
-    free(node->as.call.name);
-    node_list_free(&node->as.call.args);
-    goto done;
-  }
-
-  free_binary: {
-    ast_free(node->as.binary.left);
-    ast_free(node->as.binary.right);
-    goto done;
-  }
-
-  free_ident: {
-    free(node->as.ident);
-    goto done;
-  }
-
-  free_expr_stmt: {
-    ast_free(node->as.expr_stmt);
-    goto done;
-  }
-
-  done:
-  free(node);
 }
 
 typedef struct {
@@ -163,6 +100,7 @@ static int ast_expr_stack_depth(ASTNode* node) {
   
   static void* dispatch[] = {
     [NODE_NUMBER] = &&depth_one,
+    [NODE_STRING] = &&depth_one,
     [NODE_IDENT] = &&depth_one,
     [NODE_BINARY] = &&depth_binary,
     [NODE_CALL] = &&depth_call,
@@ -208,6 +146,7 @@ static int ast_count_instructions(ASTNode* node) {
     [NODE_RETURN] = &&count_return,
     [NODE_EXPR_STMT] = &&count_expr_stmt,
     [NODE_NUMBER] = &&count_one,
+    [NODE_STRING] = &&count_one,
     [NODE_IDENT] = &&count_one,
     [NODE_BINARY] = &&count_binary,
     [NODE_CALL] = &&count_call
@@ -260,6 +199,7 @@ static int ast_max_stack_depth(ASTNode* node) {
     [NODE_RETURN] = &&max_return,
     [NODE_EXPR_STMT] = &&max_expr_stmt,
     [NODE_NUMBER] = &&max_expr,
+    [NODE_STRING] = &&max_expr,
     [NODE_IDENT] = &&max_expr,
     [NODE_BINARY] = &&max_expr,
     [NODE_CALL] = &&max_expr
@@ -292,7 +232,7 @@ static int ast_max_stack_depth(ASTNode* node) {
   }
 }
 
-static ASTStats ast_analyze(ASTNode* ast) {
+ASTStats ast_analyze(ASTNode* ast) {
   int code = ast_count_instructions(ast) + 16;
   int stack = ast_max_stack_depth(ast);
   return (ASTStats){

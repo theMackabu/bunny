@@ -16,6 +16,7 @@ typedef struct {
   ASTNode *ast;
   VM *vm;
   ASTStats stats;
+  Arena parse_arena;
 } Runtime;
 
 static double bunny_start_time = 0;
@@ -23,7 +24,9 @@ static Runtime bunny_runtime = {0};
 static Runtime *const rt = &bunny_runtime;
 
 static inline Module* bunny_init(char *source) {
-  Lexer *lex = lexer_create(source);
+  arena_init(&rt->parse_arena, 4096);
+  
+  Lexer *lex = lexer_create(&rt->parse_arena, source);
   ASTNode *ast = parse_program_ast(lex);
   ASTStats stats = ast_analyze(ast);
   
@@ -31,15 +34,16 @@ static inline Module* bunny_init(char *source) {
     .source = source,
     .lex = lex,
     .ast = ast,
-    .vm = vm_create(stats.code_size, stats.max_stack),
-    .stats = stats
+    .vm = vm_create(stats.code_size, stats.max_stack, &rt->parse_arena),
+    .stats = stats,
+    .parse_arena = rt->parse_arena
   };
   
   return &rt->vm->root;
 }
 
 static inline Module* bunny_module(Module* parent, const char* name) {
-  return vm_module(parent, name);
+  return vm_module(rt->vm, parent, name);
 }
 
 static inline void bunny_fn(Module* m, const char* name, cfunc_fn fn) {
@@ -59,8 +63,7 @@ static inline void bunny_run(void) {
 }
 
 static inline void bunny_free(void) {
-  ast_free(rt->ast);
-  lexer_free(rt->lex);
+  arena_free(&rt->parse_arena);
   vm_free(rt->vm);
   free(rt->source);
   *rt = (Runtime){0};

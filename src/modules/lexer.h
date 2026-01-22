@@ -5,6 +5,8 @@
 #include <string.h>
 #include <ctype.h>
 
+#include "vm/mem.h"
+
 typedef enum {
   TOK_EOF = 0,
   
@@ -15,6 +17,7 @@ typedef enum {
   // literals
   TOK_IDENT = 20,
   TOK_NUMBER,
+  TOK_STRING,
   
   // delimiters
   TOK_LPAREN = 30,
@@ -34,28 +37,33 @@ typedef struct {
 
 typedef struct {
   const char* src;
+  Arena* arena;
   int pos;
   Token current;
 } Lexer;
 
 typedef struct {
+  Arena* arena;
   char* data;
   size_t len;
   size_t cap;
 } StringBuilder;
 
-static void sb_init(StringBuilder* sb) {
+static void sb_init(StringBuilder* sb, Arena* a) {
+  sb->arena = a;
   sb->cap = 64;
   sb->len = 0;
-  sb->data = malloc(sb->cap);
+  sb->data = ARENA_NEW_N(a, char, sb->cap);
   sb->data[0] = '\0';
 }
 
 static void sb_append(StringBuilder* sb, const char* str) {
   size_t str_len = strlen(str);
   if (sb->len + str_len + 1 > sb->cap) {
-    while (sb->cap < sb->len + str_len + 1) sb->cap *= 2;
-    sb->data = realloc(sb->data, sb->cap);
+    size_t new_cap = sb->cap;
+    while (new_cap < sb->len + str_len + 1) new_cap *= 2;
+    sb->data = ARENA_GROW(sb->arena, sb->data, sb->len, new_cap, char);
+    sb->cap = new_cap;
   }
   memcpy(sb->data + sb->len, str, str_len + 1);
   sb->len += str_len;
@@ -81,8 +89,8 @@ static Token next_token(Lexer* lex) {
     while (isalnum(lex->src[lex->pos]) || lex->src[lex->pos] == '_') lex->pos++;
     int len = lex->pos - start;
     
-    tok.value = malloc(len + 1);
-    strncpy(tok.value, &lex->src[start], len);
+    tok.value = ARENA_NEW_N(lex->arena, char, len + 1);
+    memcpy(tok.value, &lex->src[start], len);
     tok.value[len] = '\0';
     
     tok.type = TOK_IDENT;
@@ -102,6 +110,24 @@ static Token next_token(Lexer* lex) {
     return tok;
   }
   
+  if (c == '"') {
+    lex->pos++;
+    int start = lex->pos;
+    while (lex->src[lex->pos] && lex->src[lex->pos] != '"') {
+      if (lex->src[lex->pos] == '\\' && lex->src[lex->pos + 1]) lex->pos++;
+      lex->pos++;
+    }
+    int len = lex->pos - start;
+    
+    tok.value = ARENA_NEW_N(lex->arena, char, len + 1);
+    memcpy(tok.value, &lex->src[start], len);
+    tok.value[len] = '\0';
+    tok.type = TOK_STRING;
+    
+    if (lex->src[lex->pos] == '"') lex->pos++;
+    return tok;
+  }
+  
   lex->pos++;
   switch (c) {
     case '(': tok.type = TOK_LPAREN; break;
@@ -117,7 +143,6 @@ static Token next_token(Lexer* lex) {
 }
 
 static void lexer_advance(Lexer* lex) {
-  if (lex->current.value) free(lex->current.value);
   lex->current = next_token(lex);
 }
 
@@ -125,7 +150,7 @@ char* parse_qualified_name(Lexer* lex) {
   if (lex->current.type != TOK_IDENT) return NULL;
   
   StringBuilder sb;
-  sb_init(&sb);
+  sb_init(&sb, lex->arena);
   sb_append(&sb, lex->current.value);
   lexer_advance(lex);
   
@@ -140,17 +165,13 @@ char* parse_qualified_name(Lexer* lex) {
   return sb.data;
 }
 
-Lexer* lexer_create(const char* src) {
-  Lexer* lex = malloc(sizeof(Lexer));
+Lexer* lexer_create(Arena* a, const char* src) {
+  Lexer* lex = ARENA_NEW(a, Lexer);
   lex->src = src;
+  lex->arena = a;
   lex->pos = 0;
   lex->current = next_token(lex);
   return lex;
-}
-
-void lexer_free(Lexer* lex) {
-  if (lex->current.value) free(lex->current.value);
-  free(lex);
 }
 
 #endif

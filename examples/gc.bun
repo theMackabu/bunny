@@ -1,0 +1,13 @@
+std.mem.info();
+
+std.io.println(std.mem.stress(1000, 100));
+std.mem.info();
+
+std.io.println(std.mem.stress(5000, 50));
+std.mem.info();
+
+std.io.println(std.mem.stress(10000, 25));
+std.mem.info();
+
+std.io.println(std.mem.collect());
+std.mem.info();

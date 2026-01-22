@@ -8,6 +8,7 @@
 static void codegen_expr(VM* vm, ASTNode* node, Function* current_func) {
   static void* dispatch[] = {
     [NODE_NUMBER] = &&expr_number,
+    [NODE_STRING] = &&expr_string,
     [NODE_IDENT] = &&expr_ident,
     [NODE_BINARY] = &&expr_binary,
     [NODE_CALL] = &&expr_call,
@@ -21,6 +22,12 @@ static void codegen_expr(VM* vm, ASTNode* node, Function* current_func) {
 
   expr_number: {
     emit(vm, OP_CONST, node->as.number);
+    goto done;
+  }
+
+  expr_string: {
+    int idx = vm_add_string(vm, node->as.string);
+    emit(vm, OP_STRING, idx);
     goto done;
   }
 
@@ -55,6 +62,7 @@ static void codegen_stmt(VM* vm, ASTNode* node, Function* current_func) {
     [NODE_PROGRAM] = &&stmt_done,
     [NODE_FUNC_DEF] = &&stmt_done,
     [NODE_NUMBER] = &&stmt_done,
+    [NODE_STRING] = &&stmt_done,
     [NODE_IDENT] = &&stmt_done,
     [NODE_BINARY] = &&stmt_done,
     [NODE_CALL] = &&stmt_done
@@ -80,11 +88,17 @@ static void codegen_stmt(VM* vm, ASTNode* node, Function* current_func) {
 static void codegen_func(VM* vm, ASTNode* node) {
   FuncDefNode* def = &node->as.func_def;
   
-  char** param_names = malloc(sizeof(char*) * def->param_count);
-  range(i, def->param_count) param_names[i] = strdup(def->params[i]);
+  if (vm->func_count >= vm->func_cap) {
+    int new_cap = vm->func_cap * 2;
+    vm->functions = ARENA_GROW(&vm->arena, vm->functions, vm->func_count, new_cap, Function);
+    vm->func_cap = new_cap;
+  }
+  
+  char** param_names = ARENA_NEW_N(&vm->arena, char*, def->param_count);
+  range(i, def->param_count) param_names[i] = arena_strdup(&vm->arena, def->params[i]);
   
   vm->functions[vm->func_count++] = (Function){
-    .name = strdup(def->name),
+    .name = arena_strdup(&vm->arena, def->name),
     .addr = vm->code_size,
     .params = def->param_count,
     .param_names = param_names
