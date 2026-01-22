@@ -3,7 +3,7 @@
 
 #include <time.h>
 #include "ast.h"
-#include "vm.h"
+#include "vm/types.h"
 #include "utils.h"
 
 static inline double get_time_ms(void) {

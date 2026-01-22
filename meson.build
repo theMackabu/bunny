@@ -10,5 +10,5 @@ project('bunny', 'c', default_options: [
 
 executable('bunny',
   'src/bunny.c',
-  include_directories: include_directories('src/modules'),
+  include_directories: include_directories('src/modules', 'src'),
 )

@@ -3,7 +3,16 @@
 
 #include "utils.h"
 #include "runtime.h"
-#include "debug.h"
+
+static void fn_println(VM* vm) {
+  printf("%d\n", vm_pop(vm).value);
+  vm_push(vm, (Value){0});
+}
+
+static void fn_squeak(VM* vm) {
+  printf("squeak\n");
+  vm_push(vm, (Value){0});
+}
 
 static char *read_file(const char *filename, size_t *len) {
   FILE *fp = fopen(filename, "rb");
@@ -27,7 +36,7 @@ static char *read_file(const char *filename, size_t *len) {
 }
 
 int main(int argc, char** argv) {
-  double start = get_time_ms();
+  *Bunny.start_time = get_time_ms();
   
   int debug = 0;
   const char* filepath = NULL;
@@ -39,18 +48,17 @@ int main(int argc, char** argv) {
   
   if (!filepath) return die("usage: bunny [-d] <file.bn>");
   
-  size_t len;
-  char *source = read_file(filepath, &len);
-  
+  size_t len; char *source = read_file(filepath, &len);
   if (!source) return die("error: could not open '%s'", filepath);
   
-  Runtime rt = Bunny.create(source);
-  double startup_ms = get_time_ms() - start;
+  Bunny.init(source);
   
-  if (debug) print_debug(rt.source, rt.ast, rt.stats, rt.vm, startup_ms);
+  Bunny.register_fn("std.io.println", fn_println);
+  Bunny.register_fn("bunny.squeak", fn_squeak);
+  Bunny.compile(); if (debug) Bunny.debug();
   
-  Bunny.run(rt.vm);
-  Bunny.free(&rt);
+  Bunny.run();
+  Bunny.free();
   
   return EXIT_SUCCESS;
 }

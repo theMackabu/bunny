@@ -2,7 +2,7 @@
 #define CODEGEN_H
 
 #include "ast.h"
-#include "vm.h"
+#include "vm/ops.h"
 #include "utils.h"
 
 static void codegen_expr(VM* vm, ASTNode* node, Function* current_func) {

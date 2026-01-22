@@ -7,4 +7,4 @@ build:
 	meson compile -C build
 
 bunny: build
-	./build/bunny -d test.bun
+	./build/bunny -d examples/hello.bun
