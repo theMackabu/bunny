@@ -24,20 +24,14 @@ static Runtime bunny_runtime = {0};
 static Runtime *const rt = &bunny_runtime;
 
 static inline Module* bunny_init(char *source) {
+  *rt = (Runtime){0};
   arena_init(&rt->parse_arena, 4096);
   
-  Lexer *lex = lexer_create(&rt->parse_arena, source);
-  ASTNode *ast = parse_program_ast(lex);
-  ASTStats stats = ast_analyze(ast);
-  
-  *rt = (Runtime){
-    .source = source,
-    .lex = lex,
-    .ast = ast,
-    .vm = vm_create(stats.code_size, stats.max_stack, &rt->parse_arena),
-    .stats = stats,
-    .parse_arena = rt->parse_arena
-  };
+  rt->source = source;
+  rt->lex = lexer_create(&rt->parse_arena, source);
+  rt->ast = parse_program_ast(rt->lex);
+  rt->stats = ast_analyze(rt->ast);
+  rt->vm = vm_create(rt->stats.code_size, rt->stats.max_stack, &rt->parse_arena);
   
   return &rt->vm->root;
 }

@@ -6,7 +6,8 @@
 
 typedef enum {
   OP_CONST,
-  OP_STRING,
+  OP_STR_IMM,
+  OP_LOADK,
   OP_LOAD,
   OP_ADD,
   OP_CALL,
@@ -31,14 +32,19 @@ typedef struct bunny_t {
 
 typedef struct {
   Opcode op;
-  int operand;
+  int64_t operand;
 } Instruction;
+
+typedef struct bunny_t bunny_t;
 
 typedef struct {
   char* name;
   int addr;
   int params;
   char** param_names;
+  bunny_t* constants;
+  int const_count;
+  int const_cap;
 } Function;
 
 typedef struct VM VM;
@@ -64,6 +70,7 @@ struct Module {
 
 typedef struct ObjString {
   Obj header;
+  uint32_t hash;
   size_t len;
   char data[];
 } ObjString;
@@ -75,6 +82,12 @@ typedef struct ObjArray {
   bunny_t* items;
 } ObjArray;
 
+typedef struct {
+  ObjString** entries;
+  int count;
+  int cap;
+} StringTable;
+
 struct VM {
   Instruction* code;
   bunny_t* stack;
@@ -82,11 +95,9 @@ struct VM {
   Function* functions;
   Module root;
   cfunc** cfuncs;
-  char** strings;
+  StringTable strings;
   int cfunc_count;
   int cfunc_cap;
-  int string_count;
-  int string_cap;
   int code_size;
   int entry_point;
   int sp;
@@ -122,6 +133,10 @@ static inline int bunny_as_int(bunny_t v) {
 static inline int bunny_is_nil(bunny_t v) { return v.type == VAL_NIL; }
 static inline int bunny_is_int(bunny_t v) { return v.type == VAL_INT; }
 static inline int bunny_is_obj(bunny_t v) { return v.type == VAL_OBJ; }
+
+static inline int bunny_str_eq(ObjString* a, ObjString* b) {
+  return a == b;
+}
 
 typedef struct {
   Arena* arena;

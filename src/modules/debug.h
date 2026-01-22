@@ -94,19 +94,22 @@ static void ast_print(ASTNode* node, int indent) {
 }
 
 static void print_bytecode(VM* vm) {
-  static const char* names[] = {"CONST", "STRING", "LOAD", "ADD", "CALL", "RETURN", "EXTERN", "HALT"};
+  static const char* names[] = {
+    "CONST", "STR_IMM", "LOADK", "LOAD",
+    "ADD", "CALL", "RETURN", "EXTERN", "HALT"
+  };
   
   printf("\nbytecode:\n");
   range(i, vm->code_size) {
-    printf("%3d: %-8s %d (0x%02x 0x%02x)\n", 
+    printf("%3d: %-8s %lld (0x%02x)\n", 
     i, names[vm->code[i].op], vm->code[i].operand,
-    vm->code[i].op, vm->code[i].operand);
+    vm->code[i].op);
   }
 
   printf("\nhex dump:\n");
   range(i, vm->code_size) {
-    printf("%02x %02x ", vm->code[i].op, vm->code[i].operand);
-    if ((i + 1) % 8 == 0) printf("\n");
+    printf("%02x %016llx ", vm->code[i].op, vm->code[i].operand);
+    if ((i + 1) % 4 == 0) printf("\n");
   }
   
   if (vm->code_size % 8 != 0) printf("\n");

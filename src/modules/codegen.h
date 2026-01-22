@@ -2,8 +2,28 @@
 #define CODEGEN_H
 
 #include "ast.h"
-#include "vm/ops.h"
+#include "../vm/ops.h"
 #include "utils.h"
+
+#define STR_IMM_MAX 7
+
+static int func_add_const(VM* vm, Function* func, bunny_t val) {
+  if (!func) return -1;
+  if (func->const_count >= func->const_cap) {
+    int new_cap = func->const_cap ? func->const_cap * 2 : 4;
+    func->constants = ARENA_GROW(&vm->arena, func->constants, func->const_count, new_cap, bunny_t);
+    func->const_cap = new_cap;
+  }
+  func->constants[func->const_count] = val;
+  return func->const_count++;
+}
+
+static int func_add_string(VM* vm, Function* func, const char* str) {
+  bunny_t val = {.type = VAL_INT, .as.i = 0};
+  int idx = func_add_const(vm, func, val);
+  func->constants[idx].as.obj = (Obj*)(intptr_t)arena_strdup(&vm->arena, str);
+  return idx;
+}
 
 static void codegen_expr(VM* vm, ASTNode* node, Function* current_func) {
   static void* dispatch[] = {
@@ -26,8 +46,21 @@ static void codegen_expr(VM* vm, ASTNode* node, Function* current_func) {
   }
 
   expr_string: {
-    int idx = vm_add_string(vm, node->as.string);
-    emit(vm, OP_STRING, idx);
+    char* str = node->as.string;
+    size_t len = strlen(str);
+    
+    if (len <= STR_IMM_MAX) {
+      uint64_t packed = len;
+      for (size_t i = 0; i < len; i++) {
+        packed |= ((uint64_t)(uint8_t)str[i]) << (8 + i * 8);
+      }
+      emit(vm, OP_STR_IMM, (int64_t)packed);
+    } else if (current_func) {
+      int idx = func_add_string(vm, current_func, str);
+      emit(vm, OP_LOADK, idx);
+    } else {
+      emit(vm, OP_LOADK, (int64_t)(intptr_t)arena_strdup(&vm->arena, str));
+    }
     goto done;
   }
 
@@ -101,7 +134,10 @@ static void codegen_func(VM* vm, ASTNode* node) {
     .name = arena_strdup(&vm->arena, def->name),
     .addr = vm->code_size,
     .params = def->param_count,
-    .param_names = param_names
+    .param_names = param_names,
+    .constants = NULL,
+    .const_count = 0,
+    .const_cap = 0
   };
   
   Function* func = &vm->functions[vm->func_count - 1];

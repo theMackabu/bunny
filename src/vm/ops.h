@@ -5,7 +5,8 @@
 #include <string.h>
 
 #include "types.h"
-#include "utils.h"
+#include "gc.h"
+#include "../modules/utils.h"
 
 VM* vm_create(int code_cap, int stack_cap, Arena* parse_arena) {
   VM* vm = malloc(sizeof(VM));
@@ -31,22 +32,10 @@ VM* vm_create(int code_cap, int stack_cap, Arena* parse_arena) {
   vm->cfuncs = NULL;
   vm->cfunc_count = 0;
   vm->cfunc_cap = 0;
-  vm->strings = NULL;
-  vm->string_count = 0;
-  vm->string_cap = 0;
+  vm->strings = (StringTable){NULL, 0, 0};
   vm->error = NULL;
   
   return vm;
-}
-
-int vm_add_string(VM* vm, const char* str) {
-  if (vm->string_count >= vm->string_cap) {
-    int new_cap = vm->string_cap ? vm->string_cap * 2 : 8;
-    vm->strings = ARENA_GROW(&vm->arena, vm->strings, vm->string_count, new_cap, char*);
-    vm->string_cap = new_cap;
-  }
-  vm->strings[vm->string_count] = arena_strdup(&vm->arena, str);
-  return vm->string_count++;
 }
 
 Module* vm_module(VM* vm, Module* parent, const char* name) {
@@ -94,7 +83,7 @@ void vm_fn(VM* vm, Module* m, const char* name, cfunc_fn fn) {
   vm->cfuncs[vm->cfunc_count++] = f;
 }
 
-static inline void emit(VM* vm, Opcode op, int operand) {
+static inline void emit(VM* vm, Opcode op, int64_t operand) {
   vm->code[vm->code_size].op = op;
   vm->code[vm->code_size].operand = operand;
   vm->code_size++;
@@ -124,6 +113,7 @@ bunny_t bunny_call(VM* vm, const char* path, bunny_t* args, int argc) {
 }
 
 void vm_free(VM* vm) {
+  strtab_free(&vm->strings);
   gc_free_all(&vm->gc);
   arena_free(&vm->arena);
   

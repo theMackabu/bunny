@@ -349,13 +349,83 @@ static inline void gc_maybe_collect(VM* vm) {
   }
 }
 
+static inline uint32_t hash_string(const char* chars, size_t len) {
+  uint32_t hash = 2166136261u;
+  for (size_t i = 0; i < len; i++) {
+    hash ^= (uint8_t)chars[i];
+    hash *= 16777619;
+  }
+  return hash;
+}
+
+static inline void strtab_init(StringTable* t) {
+  t->entries = NULL;
+  t->count = 0;
+  t->cap = 0;
+}
+
+static inline void strtab_free(StringTable* t) {
+  free(t->entries);
+  t->entries = NULL;
+  t->count = 0;
+  t->cap = 0;
+}
+
+static inline ObjString* strtab_find(StringTable* t, const char* chars, size_t len, uint32_t hash) {
+  if (t->count == 0) return NULL;
+  
+  uint32_t idx = hash & (t->cap - 1);
+  for (;;) {
+    ObjString* entry = t->entries[idx];
+    if (!entry) return NULL;
+    if (entry->len == len && entry->hash == hash && memcmp(entry->data, chars, len) == 0) {
+      return entry;
+    }
+    idx = (idx + 1) & (t->cap - 1);
+  }
+}
+
+static inline void strtab_grow(StringTable* t) {
+  int new_cap = t->cap < 8 ? 8 : t->cap * 2;
+  ObjString** new_entries = calloc(new_cap, sizeof(ObjString*));
+  
+  for (int i = 0; i < t->cap; i++) {
+    ObjString* entry = t->entries[i];
+    if (!entry) continue;
+    uint32_t idx = entry->hash & (new_cap - 1);
+    while (new_entries[idx]) idx = (idx + 1) & (new_cap - 1);
+    new_entries[idx] = entry;
+  }
+  
+  free(t->entries);
+  t->entries = new_entries;
+  t->cap = new_cap;
+}
+
+static inline void strtab_add(StringTable* t, ObjString* str) {
+  if (t->count + 1 > t->cap * 0.75) strtab_grow(t);
+  
+  uint32_t idx = str->hash & (t->cap - 1);
+  while (t->entries[idx]) idx = (idx + 1) & (t->cap - 1);
+  t->entries[idx] = str;
+  t->count++;
+}
+
 static inline ObjString* gc_string(VM* vm, const char* chars, size_t len) {
+  uint32_t hash = hash_string(chars, len);
+  
+  ObjString* interned = strtab_find(&vm->strings, chars, len, hash);
+  if (interned) return interned;
+  
   gc_maybe_collect(vm);
   size_t size = sizeof(ObjString) + len + 1;
   ObjString* str = gc_alloc_obj(&vm->gc, size, OBJ_STRING);
+  str->hash = hash;
   str->len = len;
   memcpy(str->data, chars, len);
   str->data[len] = '\0';
+  
+  strtab_add(&vm->strings, str);
   return str;
 }
 
