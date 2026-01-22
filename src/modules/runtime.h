@@ -15,7 +15,7 @@ typedef struct {
   VM *vm;
 } Runtime;
 
-static Runtime runtime_create(char *source) {
+static inline Runtime runtime_create(char *source) {
   Lexer *lex = lexer_create(source);
   ASTNode *ast = parse_program_ast(lex);
   ASTStats stats = ast_analyze(ast);
@@ -32,7 +32,7 @@ static Runtime runtime_create(char *source) {
   return rt;
 }
 
-static void runtime_free(Runtime *rt) {
+static inline void runtime_free(Runtime *rt) {
   ast_free(rt->ast);
   lexer_free(rt->lex);
   vm_free(rt->vm);

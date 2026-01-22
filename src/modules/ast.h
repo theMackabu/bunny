@@ -62,13 +62,13 @@ struct ASTNode {
   } as;
 };
 
-static void node_list_init(NodeList* list) {
+static inline void node_list_init(NodeList* list) {
   list->cap = 8;
   list->count = 0;
   list->items = malloc(sizeof(ASTNode*) * list->cap);
 }
 
-static void node_list_push(NodeList* list, ASTNode* node) {
+static inline void node_list_push(NodeList* list, ASTNode* node) {
   if (list->count >= list->cap) {
     list->cap *= 2;
     list->items = realloc(list->items, sizeof(ASTNode*) * list->cap);
@@ -76,7 +76,7 @@ static void node_list_push(NodeList* list, ASTNode* node) {
   list->items[list->count++] = node;
 }
 
-static ASTNode* ast_alloc(NodeType type) {
+static inline ASTNode* ast_alloc(NodeType type) {
   ASTNode* node = calloc(1, sizeof(ASTNode));
   node->type = type;
   return node;
@@ -85,9 +85,7 @@ static ASTNode* ast_alloc(NodeType type) {
 static void ast_free(ASTNode* node);
 
 static void node_list_free(NodeList* list) {
-  for (int i = 0; i < list->count; i++) {
-    ast_free(list->items[i]);
-  }
+  range(i, list->count) ast_free(list->items[i]);
   free(list->items);
 }
 
@@ -295,87 +293,12 @@ static int ast_max_stack_depth(ASTNode* node) {
 }
 
 static ASTStats ast_analyze(ASTNode* ast) {
-  ASTStats stats;
-  stats.code_size = ast_count_instructions(ast);
-  stats.max_stack = ast_max_stack_depth(ast);
-  // add padding for safety
-  stats.code_size += 16;
-  stats.max_stack = (stats.max_stack < 64) ? 64 : stats.max_stack * 2;
-  return stats;
-}
-
-static void ast_print(ASTNode* node, int indent) {
-  if (!node) return;
-  
-  range(i, indent) printf("  ");
-  
-  static void* dispatch[] = {
-    [NODE_PROGRAM] = &&print_program,
-    [NODE_FUNC_DEF] = &&print_func_def,
-    [NODE_RETURN] = &&print_return,
-    [NODE_CALL] = &&print_call,
-    [NODE_BINARY] = &&print_binary,
-    [NODE_NUMBER] = &&print_number,
-    [NODE_IDENT] = &&print_ident,
-    [NODE_EXPR_STMT] = &&print_expr_stmt
+  int code = ast_count_instructions(ast) + 16;
+  int stack = ast_max_stack_depth(ast);
+  return (ASTStats){
+    .code_size = code,
+    .max_stack = stack < 64 ? 64 : stack * 2
   };
-
-  goto *dispatch[node->type];
-
-  print_program: {
-    printf("Program\n");
-    each(i, &node->as.program)
-      ast_print(node->as.program.items[i], indent + 1);
-    goto done;
-  }
-
-  print_func_def: {
-    printf("FuncDef: %s(", node->as.func_def.name);
-    range(i, node->as.func_def.param_count)
-      printf("%s%s", node->as.func_def.params[i], 
-           i < node->as.func_def.param_count - 1 ? ", " : "");
-    printf(")\n");
-    ast_print(node->as.func_def.body, indent + 1);
-    goto done;
-  }
-
-  print_return: {
-    printf("Return\n");
-    ast_print(node->as.ret.expr, indent + 1);
-    goto done;
-  }
-
-  print_call: {
-    printf("Call: %s\n", node->as.call.name);
-    each(i, &node->as.call.args)
-      ast_print(node->as.call.args.items[i], indent + 1);
-    goto done;
-  }
-
-  print_binary: {
-    printf("Binary: %c\n", node->as.binary.op);
-    ast_print(node->as.binary.left, indent + 1);
-    ast_print(node->as.binary.right, indent + 1);
-    goto done;
-  }
-
-  print_number: {
-    printf("Number: %d\n", node->as.number);
-    goto done;
-  }
-
-  print_ident: {
-    printf("Ident: %s\n", node->as.ident);
-    goto done;
-  }
-
-  print_expr_stmt: {
-    printf("ExprStmt\n");
-    ast_print(node->as.expr_stmt, indent + 1);
-    goto done;
-  }
-
-  done:;
 }
 
 #endif

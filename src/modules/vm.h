@@ -181,26 +181,6 @@ static void run_vm(VM* vm) {
   #undef NEXT
 }
 
-static void print_bytecode(VM* vm) {
-  const char* names[] = {"CONST", "LOAD", "ADD", "CALL", "RETURN", "EXTERN", "HALT"};
-  
-  printf("bytecode:\n");
-  for (int i = 0; i < vm->code_size; i++) {
-    printf("%3d: %-8s %d (0x%02x 0x%02x)\n", 
-         i, names[vm->code[i].op], vm->code[i].operand,
-         vm->code[i].op, vm->code[i].operand);
-  }
-  printf("\n");
-  
-  printf("hex dump:\n");
-  for (int i = 0; i < vm->code_size; i++) {
-    printf("%02x %02x ", vm->code[i].op, vm->code[i].operand);
-    if ((i + 1) % 8 == 0) printf("\n");
-  }
-  if (vm->code_size % 8 != 0) printf("\n");
-  printf("\n");
-}
-
 static void vm_free(VM* vm) {
   for (int i = 0; i < vm->func_count; i++) {
     free(vm->functions[i].name);
