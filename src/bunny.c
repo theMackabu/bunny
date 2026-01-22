@@ -4,14 +4,21 @@
 #include "utils.h"
 #include "runtime.h"
 
-static void fn_println(VM* vm) {
-  printf("%d\n", vm_pop(vm).value);
-  vm_push(vm, (Value){0});
+static bunny_t fn_print(VM* vm, bunny_t* args, int argc) {
+  each_arg(i, args, argc) {
+    if (i > 0) printf(" ");
+    printf("%d", arg(i));
+  }
+  return Bunny.nil();
 }
 
-static void fn_squeak(VM* vm) {
-  printf("squeak\n");
-  vm_push(vm, (Value){0});
+static bunny_t fn_println(VM* vm, bunny_t* args, int argc) {
+  each_arg(i, args, argc) {
+    if (i > 0) printf(" ");
+    printf("%d", arg(i));
+  }
+  printf("\n");
+  return Bunny.nil();
 }
 
 static char *read_file(const char *filename, size_t *len) {
@@ -51,10 +58,12 @@ int main(int argc, char** argv) {
   size_t len; char *source = read_file(filepath, &len);
   if (!source) return die("error: could not open '%s'", filepath);
   
-  Bunny.init(source);
+  Module* root = Bunny.init(source);  
+  Module* std = Bunny.module(root, "std");
+  Module* io = Bunny.module(std, "io");
   
-  Bunny.register_fn("std.io.println", fn_println);
-  Bunny.register_fn("bunny.squeak", fn_squeak);
+  Bunny.fn(io, "print", fn_print);
+  Bunny.fn(io, "println", fn_println);
   Bunny.compile(); if (debug) Bunny.debug();
   
   Bunny.run();

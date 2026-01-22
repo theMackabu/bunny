@@ -19,7 +19,7 @@ void run_vm(VM* vm) {
   DISPATCH();
   
   op_const: {
-    vm_push(vm, (Value){vm->code[pc].operand});
+    vm_push(vm, (bunny_t){vm->code[pc].operand});
     NEXT();
   }
   
@@ -29,9 +29,9 @@ void run_vm(VM* vm) {
   }
   
   op_add: {
-    Value b = vm_pop(vm);
-    Value a = vm_pop(vm);
-    vm_push(vm, (Value){a.value + b.value});
+    bunny_t b = vm_pop(vm);
+    bunny_t a = vm_pop(vm);
+    vm_push(vm, (bunny_t){a.value + b.value});
     NEXT();
   }
   
@@ -45,7 +45,7 @@ void run_vm(VM* vm) {
   }
   
   op_return: {
-    Value ret = vm_pop(vm);
+    bunny_t ret = vm_pop(vm);
     vm->sp = fp;
     fp = vm->call_stack[--vm->csp];
     pc = vm->call_stack[--vm->csp];
@@ -54,7 +54,12 @@ void run_vm(VM* vm) {
   }
   
   op_extern: {
-    vm->externs[vm->code[pc].operand].fn(vm);
+    cfunc* f = vm->cfuncs[vm->code[pc].operand & 0xFFFF];
+    int argc = vm->code[pc].operand >> 16;
+    bunny_t args[argc];
+    for (int i = argc - 1; i >= 0; i--) args[i] = vm_pop(vm);
+    vm_push(vm, f->call(vm, args, argc));
+    if (vm->error) goto op_halt;
     NEXT();
   }
   

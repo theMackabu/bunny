@@ -3,7 +3,7 @@
 
 #include "types.h"
 
-static inline void vm_push(VM* vm, Value v) { vm->stack[vm->sp++] = v; }
-static inline Value vm_pop(VM* vm) { return vm->stack[--vm->sp]; }
+static inline void vm_push(VM* vm, bunny_t v) { vm->stack[vm->sp++] = v; }
+static inline bunny_t vm_pop(VM* vm) { return vm->stack[--vm->sp]; }
 
 #endif

@@ -37,9 +37,10 @@ static void codegen_expr(VM* vm, ASTNode* node, Function* current_func) {
   }
 
   expr_call: {
+    int argc = node->as.call.args.count;
     each(i, &node->as.call.args) codegen_expr(vm, node->as.call.args.items[i], current_func);
-    int extern_id = find_extern(vm, node->as.call.name);
-    if (extern_id != -1) emit(vm, OP_EXTERN, extern_id);
+    int extern_id = find_cfunc(vm, node->as.call.name);
+    if (extern_id != -1) emit(vm, OP_EXTERN, (argc << 16) | extern_id);
     else emit(vm, OP_CALL, find_function(vm, node->as.call.name));
     goto done;
   }

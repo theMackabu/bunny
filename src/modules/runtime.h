@@ -22,7 +22,7 @@ static double bunny_start_time = 0;
 static Runtime bunny_runtime = {0};
 static Runtime *const rt = &bunny_runtime;
 
-static inline void bunny_init(char *source) {
+static inline Module* bunny_init(char *source) {
   Lexer *lex = lexer_create(source);
   ASTNode *ast = parse_program_ast(lex);
   ASTStats stats = ast_analyze(ast);
@@ -34,10 +34,20 @@ static inline void bunny_init(char *source) {
     .vm = vm_create(stats.code_size, stats.max_stack),
     .stats = stats
   };
+  
+  return &rt->vm->root;
 }
 
-static inline void bunny_register(const char* name, ExternFn fn) {
-  vm_register(rt->vm, name, fn);
+static inline Module* bunny_module(Module* parent, const char* name) {
+  return vm_module(parent, name);
+}
+
+static inline void bunny_fn(Module* m, const char* name, cfunc_fn fn) {
+  vm_fn(rt->vm, m, name, fn);
+}
+
+static inline Module* bunny_root(void) {
+  return &rt->vm->root;
 }
 
 static inline void bunny_compile(void) {
@@ -62,20 +72,32 @@ static inline void bunny_debug(void) {
 }
 
 static const struct {
-  void (*init)(char *source);
-  void (*register_fn)(const char* name, ExternFn fn);
+  Module* (*init)(char *source);
+  Module* (*root)(void);
+  Module* (*module)(Module* parent, const char* name);
+  void (*fn)(Module* m, const char* name, cfunc_fn fn);
   void (*compile)(void);
   void (*run)(void);
   void (*free)(void);
   void (*debug)(void);
+  bunny_t (*call)(VM* vm, const char* path, bunny_t* args, int argc);
+  bunny_t (*error)(VM* vm, const char* msg);
+  bunny_t (*nil)(void);
+  bunny_t (*num)(int v);
   double *start_time;
 } Bunny = {
   .init = bunny_init,
-  .register_fn = bunny_register,
+  .root = bunny_root,
+  .module = bunny_module,
+  .fn = bunny_fn,
   .compile = bunny_compile,
   .run = bunny_run,
   .free = bunny_free,
   .debug = bunny_debug,
+  .call = bunny_call,
+  .error = bunny_error,
+  .nil = bunny_nil,
+  .num = bunny_num,
   .start_time = &bunny_start_time
 };
 
