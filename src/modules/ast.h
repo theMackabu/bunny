@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "utils.h"
+
 typedef enum {
   NODE_PROGRAM,
   NODE_FUNC_DEF,
@@ -27,8 +29,8 @@ typedef struct {
 typedef struct {
   char* name;
   char** params;
-  int param_count;
   ASTNode* body;
+  int param_count;
 } FuncDefNode;
 
 typedef struct {
@@ -41,9 +43,9 @@ typedef struct {
 } CallNode;
 
 typedef struct {
-  char op;
   ASTNode* left;
   ASTNode* right;
+  char op;
 } BinaryNode;
 
 struct ASTNode {
@@ -91,38 +93,62 @@ static void node_list_free(NodeList* list) {
 
 static void ast_free(ASTNode* node) {
   if (!node) return;
-  switch (node->type) {
-    case NODE_PROGRAM:
-      node_list_free(&node->as.program);
-      break;
-    case NODE_FUNC_DEF:
-      free(node->as.func_def.name);
-      for (int i = 0; i < node->as.func_def.param_count; i++) {
-        free(node->as.func_def.params[i]);
-      }
-      free(node->as.func_def.params);
-      ast_free(node->as.func_def.body);
-      break;
-    case NODE_RETURN:
-      ast_free(node->as.ret.expr);
-      break;
-    case NODE_CALL:
-      free(node->as.call.name);
-      node_list_free(&node->as.call.args);
-      break;
-    case NODE_BINARY:
-      ast_free(node->as.binary.left);
-      ast_free(node->as.binary.right);
-      break;
-    case NODE_IDENT:
-      free(node->as.ident);
-      break;
-    case NODE_EXPR_STMT:
-      ast_free(node->as.expr_stmt);
-      break;
-    case NODE_NUMBER:
-      break;
+  
+  static void* dispatch[] = {
+    [NODE_PROGRAM] = &&free_program,
+    [NODE_FUNC_DEF] = &&free_func_def,
+    [NODE_RETURN] = &&free_return,
+    [NODE_CALL] = &&free_call,
+    [NODE_BINARY] = &&free_binary,
+    [NODE_IDENT] = &&free_ident,
+    [NODE_EXPR_STMT] = &&free_expr_stmt,
+    [NODE_NUMBER] = &&done
+  };
+
+  goto *dispatch[node->type];
+
+  free_program: {
+    node_list_free(&node->as.program);
+    goto done;
   }
+
+  free_func_def: {
+    free(node->as.func_def.name);
+    range(i, node->as.func_def.param_count)
+      free(node->as.func_def.params[i]);
+    free(node->as.func_def.params);
+    ast_free(node->as.func_def.body);
+    goto done;
+  }
+
+  free_return: {
+    ast_free(node->as.ret.expr);
+    goto done;
+  }
+
+  free_call: {
+    free(node->as.call.name);
+    node_list_free(&node->as.call.args);
+    goto done;
+  }
+
+  free_binary: {
+    ast_free(node->as.binary.left);
+    ast_free(node->as.binary.right);
+    goto done;
+  }
+
+  free_ident: {
+    free(node->as.ident);
+    goto done;
+  }
+
+  free_expr_stmt: {
+    ast_free(node->as.expr_stmt);
+    goto done;
+  }
+
+  done:
   free(node);
 }
 
@@ -136,25 +162,41 @@ static int ast_expr_stack_depth(ASTNode* node);
 
 static int ast_expr_stack_depth(ASTNode* node) {
   if (!node) return 0;
-  switch (node->type) {
-    case NODE_NUMBER:
-    case NODE_IDENT:
-      return 1;
-    case NODE_BINARY: {
-      int left = ast_expr_stack_depth(node->as.binary.left);
-      int right = ast_expr_stack_depth(node->as.binary.right);
-      return (left > right + 1) ? left : right + 1;
+  
+  static void* dispatch[] = {
+    [NODE_NUMBER] = &&depth_one,
+    [NODE_IDENT] = &&depth_one,
+    [NODE_BINARY] = &&depth_binary,
+    [NODE_CALL] = &&depth_call,
+    [NODE_PROGRAM] = &&depth_zero,
+    [NODE_FUNC_DEF] = &&depth_zero,
+    [NODE_RETURN] = &&depth_zero,
+    [NODE_EXPR_STMT] = &&depth_zero
+  };
+
+  goto *dispatch[node->type];
+
+  depth_one: {
+    return 1;
+  }
+
+  depth_binary: {
+    int left = ast_expr_stack_depth(node->as.binary.left);
+    int right = ast_expr_stack_depth(node->as.binary.right);
+    return (left > right + 1) ? left : right + 1;
+  }
+
+  depth_call: {
+    int max = 0;
+    each(i, &node->as.call.args) {
+      int depth = ast_expr_stack_depth(node->as.call.args.items[i]) + i;
+      if (depth > max) max = depth;
     }
-    case NODE_CALL: {
-      int max = 0;
-      for (int i = 0; i < node->as.call.args.count; i++) {
-        int depth = ast_expr_stack_depth(node->as.call.args.items[i]) + i;
-        if (depth > max) max = depth;
-      }
-      return max > 1 ? max : 1;
-    }
-    default:
-      return 0;
+    return max > 1 ? max : 1;
+  }
+
+  depth_zero: {
+    return 0;
   }
 }
 
@@ -162,66 +204,94 @@ static int ast_count_instructions(ASTNode* node) {
   if (!node) return 0;
   int count = 0;
   
-  switch (node->type) {
-    case NODE_PROGRAM:
-      for (int i = 0; i < node->as.program.count; i++) {
-        count += ast_count_instructions(node->as.program.items[i]);
-      }
-      count += 1; // OP_HALT
-      break;
-    case NODE_FUNC_DEF:
-      count += ast_count_instructions(node->as.func_def.body);
-      break;
-    case NODE_RETURN:
-      count += ast_count_instructions(node->as.ret.expr);
-      count += 1; // OP_RETURN
-      break;
-    case NODE_EXPR_STMT:
-      count += ast_count_instructions(node->as.expr_stmt);
-      break;
-    case NODE_NUMBER:
-    case NODE_IDENT:
-      count += 1; // OP_CONST or OP_LOAD
-      break;
-    case NODE_BINARY:
-      count += ast_count_instructions(node->as.binary.left);
-      count += ast_count_instructions(node->as.binary.right);
-      count += 1; // OP_ADD
-      break;
-    case NODE_CALL:
-      for (int i = 0; i < node->as.call.args.count; i++) {
-        count += ast_count_instructions(node->as.call.args.items[i]);
-      }
-      count += 1; // OP_CALL or OP_EXTERN
-      break;
+  static void* dispatch[] = {
+    [NODE_PROGRAM] = &&count_program,
+    [NODE_FUNC_DEF] = &&count_func_def,
+    [NODE_RETURN] = &&count_return,
+    [NODE_EXPR_STMT] = &&count_expr_stmt,
+    [NODE_NUMBER] = &&count_one,
+    [NODE_IDENT] = &&count_one,
+    [NODE_BINARY] = &&count_binary,
+    [NODE_CALL] = &&count_call
+  };
+
+  goto *dispatch[node->type];
+
+  count_program: {
+    each(i, &node->as.program)
+      count += ast_count_instructions(node->as.program.items[i]);
+    return count + 1;
   }
-  return count;
+
+  count_func_def: {
+    return ast_count_instructions(node->as.func_def.body);
+  }
+
+  count_return: {
+    return ast_count_instructions(node->as.ret.expr) + 1;
+  }
+
+  count_expr_stmt: {
+    return ast_count_instructions(node->as.expr_stmt);
+  }
+
+  count_one: {
+    return 1;
+  }
+
+  count_binary: {
+    count += ast_count_instructions(node->as.binary.left);
+    count += ast_count_instructions(node->as.binary.right);
+    return count + 1;
+  }
+
+  count_call: {
+    each(i, &node->as.call.args)
+      count += ast_count_instructions(node->as.call.args.items[i]);
+    return count + 1;
+  }
 }
 
 static int ast_max_stack_depth(ASTNode* node) {
   if (!node) return 0;
   int max = 0;
   
-  switch (node->type) {
-    case NODE_PROGRAM:
-      for (int i = 0; i < node->as.program.count; i++) {
-        int depth = ast_max_stack_depth(node->as.program.items[i]);
-        if (depth > max) max = depth;
-      }
-      break;
-    case NODE_FUNC_DEF: {
-      int depth = node->as.func_def.param_count + ast_max_stack_depth(node->as.func_def.body);
+  static void* dispatch[] = {
+    [NODE_PROGRAM] = &&max_program,
+    [NODE_FUNC_DEF] = &&max_func_def,
+    [NODE_RETURN] = &&max_return,
+    [NODE_EXPR_STMT] = &&max_expr_stmt,
+    [NODE_NUMBER] = &&max_expr,
+    [NODE_IDENT] = &&max_expr,
+    [NODE_BINARY] = &&max_expr,
+    [NODE_CALL] = &&max_expr
+  };
+
+  goto *dispatch[node->type];
+
+  max_program: {
+    each(i, &node->as.program) {
+      int depth = ast_max_stack_depth(node->as.program.items[i]);
       if (depth > max) max = depth;
-      break;
     }
-    case NODE_RETURN:
-      return ast_expr_stack_depth(node->as.ret.expr);
-    case NODE_EXPR_STMT:
-      return ast_expr_stack_depth(node->as.expr_stmt);
-    default:
-      return ast_expr_stack_depth(node);
+    return max;
   }
-  return max;
+
+  max_func_def: {
+    return node->as.func_def.param_count + ast_max_stack_depth(node->as.func_def.body);
+  }
+
+  max_return: {
+    return ast_expr_stack_depth(node->as.ret.expr);
+  }
+
+  max_expr_stmt: {
+    return ast_expr_stack_depth(node->as.expr_stmt);
+  }
+
+  max_expr: {
+    return ast_expr_stack_depth(node);
+  }
 }
 
 static ASTStats ast_analyze(ASTNode* ast) {
@@ -237,50 +307,75 @@ static ASTStats ast_analyze(ASTNode* ast) {
 static void ast_print(ASTNode* node, int indent) {
   if (!node) return;
   
-  for (int i = 0; i < indent; i++) printf("  ");
+  range(i, indent) printf("  ");
   
-  switch (node->type) {
-    case NODE_PROGRAM:
-      printf("Program\n");
-      for (int i = 0; i < node->as.program.count; i++) {
-        ast_print(node->as.program.items[i], indent + 1);
-      }
-      break;
-    case NODE_FUNC_DEF:
-      printf("FuncDef: %s(", node->as.func_def.name);
-      for (int i = 0; i < node->as.func_def.param_count; i++) {
-        printf("%s%s", node->as.func_def.params[i], 
-             i < node->as.func_def.param_count - 1 ? ", " : "");
-      }
-      printf(")\n");
-      ast_print(node->as.func_def.body, indent + 1);
-      break;
-    case NODE_RETURN:
-      printf("Return\n");
-      ast_print(node->as.ret.expr, indent + 1);
-      break;
-    case NODE_CALL:
-      printf("Call: %s\n", node->as.call.name);
-      for (int i = 0; i < node->as.call.args.count; i++) {
-        ast_print(node->as.call.args.items[i], indent + 1);
-      }
-      break;
-    case NODE_BINARY:
-      printf("Binary: %c\n", node->as.binary.op);
-      ast_print(node->as.binary.left, indent + 1);
-      ast_print(node->as.binary.right, indent + 1);
-      break;
-    case NODE_NUMBER:
-      printf("Number: %d\n", node->as.number);
-      break;
-    case NODE_IDENT:
-      printf("Ident: %s\n", node->as.ident);
-      break;
-    case NODE_EXPR_STMT:
-      printf("ExprStmt\n");
-      ast_print(node->as.expr_stmt, indent + 1);
-      break;
+  static void* dispatch[] = {
+    [NODE_PROGRAM] = &&print_program,
+    [NODE_FUNC_DEF] = &&print_func_def,
+    [NODE_RETURN] = &&print_return,
+    [NODE_CALL] = &&print_call,
+    [NODE_BINARY] = &&print_binary,
+    [NODE_NUMBER] = &&print_number,
+    [NODE_IDENT] = &&print_ident,
+    [NODE_EXPR_STMT] = &&print_expr_stmt
+  };
+
+  goto *dispatch[node->type];
+
+  print_program: {
+    printf("Program\n");
+    each(i, &node->as.program)
+      ast_print(node->as.program.items[i], indent + 1);
+    goto done;
   }
+
+  print_func_def: {
+    printf("FuncDef: %s(", node->as.func_def.name);
+    range(i, node->as.func_def.param_count)
+      printf("%s%s", node->as.func_def.params[i], 
+           i < node->as.func_def.param_count - 1 ? ", " : "");
+    printf(")\n");
+    ast_print(node->as.func_def.body, indent + 1);
+    goto done;
+  }
+
+  print_return: {
+    printf("Return\n");
+    ast_print(node->as.ret.expr, indent + 1);
+    goto done;
+  }
+
+  print_call: {
+    printf("Call: %s\n", node->as.call.name);
+    each(i, &node->as.call.args)
+      ast_print(node->as.call.args.items[i], indent + 1);
+    goto done;
+  }
+
+  print_binary: {
+    printf("Binary: %c\n", node->as.binary.op);
+    ast_print(node->as.binary.left, indent + 1);
+    ast_print(node->as.binary.right, indent + 1);
+    goto done;
+  }
+
+  print_number: {
+    printf("Number: %d\n", node->as.number);
+    goto done;
+  }
+
+  print_ident: {
+    printf("Ident: %s\n", node->as.ident);
+    goto done;
+  }
+
+  print_expr_stmt: {
+    printf("ExprStmt\n");
+    ast_print(node->as.expr_stmt, indent + 1);
+    goto done;
+  }
+
+  done:;
 }
 
 #endif

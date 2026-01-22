@@ -6,15 +6,30 @@
 #include <ctype.h>
 
 typedef enum {
-  TOK_EOF, TOK_FN, TOK_RETURN, TOK_IDENT, TOK_NUMBER,
-  TOK_LPAREN, TOK_RPAREN, TOK_LBRACE, TOK_RBRACE,
-  TOK_COMMA, TOK_SEMICOLON, TOK_PLUS, TOK_DOT
+  TOK_EOF = 0,
+  
+  // keywords
+  TOK_FN = 10,
+  TOK_RETURN,
+  
+  // literals
+  TOK_IDENT = 20,
+  TOK_NUMBER,
+  
+  // delimiters
+  TOK_LPAREN = 30,
+  TOK_RPAREN, TOK_LBRACE,
+  TOK_RBRACE, TOK_COMMA,
+  TOK_SEMICOLON, TOK_DOT,
+  
+  // operators
+  TOK_PLUS = 40
 } TokenType;
 
 typedef struct {
-  TokenType type;
   char* value;
   int num_value;
+  TokenType type;
 } Token;
 
 typedef struct {
@@ -39,7 +54,7 @@ static void sb_init(StringBuilder* sb) {
 static void sb_append(StringBuilder* sb, const char* str) {
   size_t str_len = strlen(str);
   if (sb->len + str_len + 1 > sb->cap) {
-    sb->cap = sb->len + str_len + 1;
+    while (sb->cap < sb->len + str_len + 1) sb->cap *= 2;
     sb->data = realloc(sb->data, sb->cap);
   }
   memcpy(sb->data + sb->len, str, str_len + 1);
@@ -63,27 +78,27 @@ static Token next_token(Lexer* lex) {
   
   if (isalpha(c)) {
     int start = lex->pos;
-    while (isalnum(lex->src[lex->pos]) || lex->src[lex->pos] == '_') {
-      lex->pos++;
-    }
+    while (isalnum(lex->src[lex->pos]) || lex->src[lex->pos] == '_') lex->pos++;
     int len = lex->pos - start;
+    
     tok.value = malloc(len + 1);
     strncpy(tok.value, &lex->src[start], len);
     tok.value[len] = '\0';
     
-    if (strcmp(tok.value, "fn") == 0) tok.type = TOK_FN;
-    else if (strcmp(tok.value, "return") == 0) tok.type = TOK_RETURN;
-    else tok.type = TOK_IDENT;
+    tok.type = TOK_IDENT;
+    if (len == 2 && tok.value[0] == 'f' && tok.value[1] == 'n') tok.type = TOK_FN;
+    else if (len == 6 && memcmp(tok.value, "return", 6) == 0) tok.type = TOK_RETURN;
+    
     return tok;
   }
   
   if (isdigit(c)) {
     int start = lex->pos;
-    while (isdigit(lex->src[lex->pos])) {
-      lex->pos++;
-    }
+    while (isdigit(lex->src[lex->pos])) lex->pos++;
+    
     tok.type = TOK_NUMBER;
     tok.num_value = atoi(&lex->src[start]);
+    
     return tok;
   }
   
@@ -101,20 +116,12 @@ static Token next_token(Lexer* lex) {
   return tok;
 }
 
-static Lexer* lexer_create(const char* src) {
-  Lexer* lex = malloc(sizeof(Lexer));
-  lex->src = src;
-  lex->pos = 0;
-  lex->current = next_token(lex);
-  return lex;
-}
-
 static void lexer_advance(Lexer* lex) {
   if (lex->current.value) free(lex->current.value);
   lex->current = next_token(lex);
 }
 
-static char* parse_qualified_name(Lexer* lex) {
+char* parse_qualified_name(Lexer* lex) {
   if (lex->current.type != TOK_IDENT) return NULL;
   
   StringBuilder sb;
@@ -133,7 +140,15 @@ static char* parse_qualified_name(Lexer* lex) {
   return sb.data;
 }
 
-static void lexer_free(Lexer* lex) {
+Lexer* lexer_create(const char* src) {
+  Lexer* lex = malloc(sizeof(Lexer));
+  lex->src = src;
+  lex->pos = 0;
+  lex->current = next_token(lex);
+  return lex;
+}
+
+void lexer_free(Lexer* lex) {
   if (lex->current.value) free(lex->current.value);
   free(lex);
 }
