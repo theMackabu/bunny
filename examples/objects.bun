@@ -1,16 +1,13 @@
 const obj = { name: "bunny", version: 1 };
-std.io.println(obj);
-std.io.println(obj.name);
-std.io.println(obj.version);
+std.io.println(`obj = ${obj}`);
+std.io.println(`obj.name = ${obj.name}`);
+std.io.println(`obj.version = ${obj.version}`);
 
 obj.author = "themackabu";
-std.io.println(obj);
-std.io.println(obj.author);
+std.io.println(`after adding author: ${obj}`);
 
 const info = std.mem.info();
-std.io.println(info);
-std.io.println(info.bytes);
-std.io.println(info.objects);
+std.io.println(`mem info: ${info}`);
+std.io.println(`bytes: ${info.bytes}, objects: ${info.objects}`);
 
-std.io.println("global:")
-std.io.println(global);
+std.io.println(`global: ${global}`);

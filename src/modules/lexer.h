@@ -122,6 +122,10 @@ typedef enum {
   TOK_STRING,
   TOK_TRUE,
   TOK_FALSE,
+  TOK_TEMPLATE_START,
+  TOK_TEMPLATE_MIDDLE,
+  TOK_TEMPLATE_END,
+  TOK_TEMPLATE_FULL,
   
   // delimiters
   TOK_LPAREN = 40,
@@ -296,6 +300,8 @@ typedef struct {
   int line;
   int col;
   uint8_t consumed;
+  uint8_t in_template;
+  int template_depth;
   Token current;
   const char* error;
 } Lexer;
@@ -327,6 +333,16 @@ static void sb_append(StringBuilder* sb, const char* str) {
   sb->len += str_len;
 }
 
+static void sb_append_char(StringBuilder* sb, char c) {
+  if (sb->len + 2 > sb->cap) {
+    size_t new_cap = sb->cap * 2;
+    sb->data = ARENA_GROW(sb->arena, sb->data, sb->len, new_cap, char);
+    sb->cap = new_cap;
+  }
+  sb->data[sb->len++] = c;
+  sb->data[sb->len] = '\0';
+}
+
 static void skip_whitespace(Lexer* lex) {
   int old_pos = lex->pos;
   int had_newline = 0;
@@ -354,6 +370,67 @@ static Token scan_token(Lexer* lex) {
   }
   
   unsigned char c = (unsigned char)lex->src[lex->pos];
+  
+  if (lex->in_template && c == '{') {
+    lex->template_depth++;
+  }
+  
+  if (lex->in_template && c == '}') {
+    if (lex->template_depth == 1) {
+      lex->pos++;
+      lex->template_depth = 0;
+      
+      StringBuilder sb;
+      sb_init(&sb, lex->arena);
+      
+      while (lex->pos < lex->len) {
+        char ch = lex->src[lex->pos];
+        
+        if (ch == '`') {
+          lex->pos++;
+          tok.value = sb.data;
+          tok.type = TOK_TEMPLATE_END;
+          lex->in_template = 0;
+          return tok;
+        }
+        
+        if (ch == '$' && lex->pos + 1 < lex->len && lex->src[lex->pos + 1] == '{') {
+          lex->pos += 2;
+          tok.value = sb.data;
+          tok.type = TOK_TEMPLATE_MIDDLE;
+          lex->template_depth = 1;
+          return tok;
+        }
+        
+        if (ch == '\\' && lex->pos + 1 < lex->len) {
+          lex->pos++;
+          char esc = lex->src[lex->pos];
+          switch (esc) {
+            case 'n': sb_append_char(&sb, '\n'); break;
+            case 't': sb_append_char(&sb, '\t'); break;
+            case 'r': sb_append_char(&sb, '\r'); break;
+            case '\\': sb_append_char(&sb, '\\'); break;
+            case '`': sb_append_char(&sb, '`'); break;
+            case '$': sb_append_char(&sb, '$'); break;
+            default: sb_append_char(&sb, esc); break;
+          }
+          lex->pos++;
+        } else {
+          if (ch == '\n') {
+            lex->line++;
+            lex->col = 0;
+          }
+          sb_append_char(&sb, ch);
+          lex->pos++;
+        }
+      }
+      
+      lex->error = arena_strdup(lex->arena, "unterminated template string");
+      tok.type = TOK_ERR;
+      return tok;
+    }
+    lex->template_depth--;
+  }
   
   if (c < 128 && single_char_tok[c]) {
     tok.type = single_char_tok[c];
@@ -408,6 +485,59 @@ static Token scan_token(Lexer* lex) {
     tok.type = TOK_STRING;
     
     if (lex->src[lex->pos] == '"') lex->pos++;
+    return tok;
+  }
+  
+  if (c == '`') {
+    lex->pos++;
+    StringBuilder sb;
+    sb_init(&sb, lex->arena);
+    
+    while (lex->pos < lex->len) {
+      char ch = lex->src[lex->pos];
+      
+      if (ch == '`') {
+        lex->pos++;
+        tok.value = sb.data;
+        tok.type = lex->in_template ? TOK_TEMPLATE_END : TOK_TEMPLATE_FULL;
+        lex->in_template = 0;
+        return tok;
+      }
+      
+      if (ch == '$' && lex->pos + 1 < lex->len && lex->src[lex->pos + 1] == '{') {
+        lex->pos += 2;
+        tok.value = sb.data;
+        tok.type = lex->in_template ? TOK_TEMPLATE_MIDDLE : TOK_TEMPLATE_START;
+        lex->in_template = 1;
+        lex->template_depth = 1;
+        return tok;
+      }
+      
+      if (ch == '\\' && lex->pos + 1 < lex->len) {
+        lex->pos++;
+        char esc = lex->src[lex->pos];
+        switch (esc) {
+          case 'n': sb_append_char(&sb, '\n'); break;
+          case 't': sb_append_char(&sb, '\t'); break;
+          case 'r': sb_append_char(&sb, '\r'); break;
+          case '\\': sb_append_char(&sb, '\\'); break;
+          case '`': sb_append_char(&sb, '`'); break;
+          case '$': sb_append_char(&sb, '$'); break;
+          default: sb_append_char(&sb, esc); break;
+        }
+        lex->pos++;
+      } else {
+        if (ch == '\n') {
+          lex->line++;
+          lex->col = 0;
+        }
+        sb_append_char(&sb, ch);
+        lex->pos++;
+      }
+    }
+    
+    lex->error = arena_strdup(lex->arena, "unterminated template string");
+    tok.type = TOK_ERR;
     return tok;
   }
   
@@ -588,6 +718,8 @@ Lexer* lexer_create(Arena* a, const char* src) {
   lex->line = 1;
   lex->col = 1;
   lex->consumed = 1;
+  lex->in_template = 0;
+  lex->template_depth = 0;
   lex->error = NULL;
   lex->current = next_token(lex);
   return lex;

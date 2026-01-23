@@ -79,6 +79,7 @@ static void codegen_expr(VM* vm, ASTNode* node, Function* current_func, Locals* 
     [NODE_PROPERTY] = &&expr_property,
     [NODE_OBJECT] = &&expr_object,
     [NODE_METHOD_CALL] = &&expr_method_call,
+    [NODE_TEMPLATE_STRING] = &&expr_template,
     [NODE_PROGRAM] = &&done,
     [NODE_FUNC_DEF] = &&done,
     [NODE_RETURN] = &&done,
@@ -91,6 +92,15 @@ static void codegen_expr(VM* vm, ASTNode* node, Function* current_func, Locals* 
   };
 
   goto *dispatch[node->type];
+  
+  expr_template: {
+    int count = node->as.template_string.parts.count;
+    each(i, &node->as.template_string.parts) {
+      codegen_expr(vm, node->as.template_string.parts.items[i], current_func, locals);
+    }
+    emit(vm, OP_STR_CONCAT, count);
+    goto done;
+  }
 
   expr_number: {
     emit(vm, OP_CONST, node->as.number);

@@ -37,6 +37,7 @@ typedef enum {
   OP_OBJ_SET,
   OP_CALL_VALUE,
   OP_LOAD_GLOBAL,
+  OP_STR_CONCAT,
   OP_HALT
 } Opcode;
 

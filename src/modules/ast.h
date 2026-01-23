@@ -39,6 +39,7 @@ typedef enum {
   NODE_OBJECT,
   NODE_PROPERTY_ASSIGN,
   NODE_METHOD_CALL,
+  NODE_TEMPLATE_STRING,
 } NodeType;
 
 typedef struct ASTNode ASTNode;
@@ -141,6 +142,10 @@ typedef struct {
   NodeList args;
 } MethodCallNode;
 
+typedef struct {
+  NodeList parts;
+} TemplateStringNode;
+
 struct ASTNode {
   NodeType type;
   SrcLoc loc;
@@ -163,6 +168,7 @@ struct ASTNode {
     ObjectNode object;
     PropertyAssignNode prop_assign;
     MethodCallNode method_call;
+    TemplateStringNode template_string;
     int number;
     char* string;
     int boolean;
@@ -237,12 +243,22 @@ static int ast_expr_stack_depth(ASTNode* node) {
     [NODE_OBJECT] = &&depth_object,
     [NODE_PROPERTY_ASSIGN] = &&depth_prop_assign,
     [NODE_METHOD_CALL] = &&depth_method_call,
+    [NODE_TEMPLATE_STRING] = &&depth_template,
   };
 
   goto *dispatch[node->type];
 
   depth_one: {
     return 1;
+  }
+  
+  depth_template: {
+    int max = 1;
+    each(i, &node->as.template_string.parts) {
+      int depth = ast_expr_stack_depth(node->as.template_string.parts.items[i]) + i;
+      if (depth > max) max = depth;
+    }
+    return max;
   }
 
   depth_binary: {
@@ -346,9 +362,16 @@ static int ast_count_instructions(ASTNode* node) {
     [NODE_OBJECT] = &&count_object,
     [NODE_PROPERTY_ASSIGN] = &&count_prop_assign,
     [NODE_METHOD_CALL] = &&count_method_call,
+    [NODE_TEMPLATE_STRING] = &&count_template,
   };
 
   goto *dispatch[node->type];
+
+  count_template: {
+    each(i, &node->as.template_string.parts)
+      count += ast_count_instructions(node->as.template_string.parts.items[i]);
+    return count + 1;
+  }
 
   count_program: {
     each(i, &node->as.program)
@@ -472,6 +495,7 @@ static int ast_max_stack_depth(ASTNode* node) {
     [NODE_OBJECT] = &&max_expr,
     [NODE_PROPERTY_ASSIGN] = &&max_prop_assign,
     [NODE_METHOD_CALL] = &&max_expr,
+    [NODE_TEMPLATE_STRING] = &&max_expr,
   };
 
   goto *dispatch[node->type];

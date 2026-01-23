@@ -120,6 +120,52 @@ static ASTNode* parse_postfix_ast(Lexer* lex, ASTNode* left) {
   return left;
 }
 
+static ASTNode* parse_template_string_ast(Lexer* lex) {
+  SrcLoc loc = {lex->current.line, lex->current.col};
+  
+  if (lex->current.type == TOK_TEMPLATE_FULL) {
+    ASTNode* node = ast_alloc_loc(lex->arena, NODE_STRING, loc);
+    node->as.string = arena_strdup(lex->arena, lex->current.value);
+    lexer_advance(lex);
+    return node;
+  }
+  
+  ASTNode* node = ast_alloc_loc(lex->arena, NODE_TEMPLATE_STRING, loc);
+  node_list_init(lex->arena, &node->as.template_string.parts);
+  
+  ASTNode* str_part = ast_alloc_loc(lex->arena, NODE_STRING, loc);
+  str_part->as.string = arena_strdup(lex->arena, lex->current.value);
+  node_list_push(lex->arena, &node->as.template_string.parts, str_part);
+  lexer_advance(lex);
+  
+  while (lex->current.type != TOK_TEMPLATE_END && lex->current.type != TOK_EOF) {
+    ASTNode* expr = parse_expr_ast(lex);
+    if (expr) node_list_push(lex->arena, &node->as.template_string.parts, expr);
+    
+    if (lex->current.type == TOK_TEMPLATE_MIDDLE) {
+      SrcLoc mid_loc = {lex->current.line, lex->current.col};
+      ASTNode* mid_str = ast_alloc_loc(lex->arena, NODE_STRING, mid_loc);
+      mid_str->as.string = arena_strdup(lex->arena, lex->current.value);
+      node_list_push(lex->arena, &node->as.template_string.parts, mid_str);
+      lexer_advance(lex);
+    } else if (lex->current.type == TOK_TEMPLATE_END) {
+      break;
+    } else {
+      break;
+    }
+  }
+  
+  if (lex->current.type == TOK_TEMPLATE_END) {
+    SrcLoc end_loc = {lex->current.line, lex->current.col};
+    ASTNode* end_str = ast_alloc_loc(lex->arena, NODE_STRING, end_loc);
+    end_str->as.string = arena_strdup(lex->arena, lex->current.value);
+    node_list_push(lex->arena, &node->as.template_string.parts, end_str);
+    lexer_advance(lex);
+  }
+  
+  return node;
+}
+
 static ASTNode* parse_primary_ast(Lexer* lex) {
   static void* dispatch[] = {
     [TOK_NUMBER] = &&parse_number,
@@ -128,13 +174,16 @@ static ASTNode* parse_primary_ast(Lexer* lex) {
     [TOK_FALSE] = &&parse_bool,
     [TOK_IDENT] = &&parse_ident,
     [TOK_LBRACKET] = &&parse_array,
-    [TOK_LBRACE] = &&parse_object
+    [TOK_LBRACE] = &&parse_object,
+    [TOK_TEMPLATE_START] = &&parse_template,
+    [TOK_TEMPLATE_FULL] = &&parse_template
   };
 
   if (lex->current.type == TOK_NUMBER || lex->current.type == TOK_STRING || 
       lex->current.type == TOK_TRUE || lex->current.type == TOK_FALSE ||
       lex->current.type == TOK_IDENT || lex->current.type == TOK_LBRACKET ||
-      lex->current.type == TOK_LBRACE)
+      lex->current.type == TOK_LBRACE || lex->current.type == TOK_TEMPLATE_START ||
+      lex->current.type == TOK_TEMPLATE_FULL)
     goto *dispatch[lex->current.type];
   return NULL;
 
@@ -180,6 +229,11 @@ static ASTNode* parse_primary_ast(Lexer* lex) {
   parse_object: {
     SrcLoc loc = {lex->current.line, lex->current.col};
     ASTNode* node = parse_object_ast(lex, loc);
+    return parse_postfix_ast(lex, node);
+  }
+  
+  parse_template: {
+    ASTNode* node = parse_template_string_ast(lex);
     return parse_postfix_ast(lex, node);
   }
 }

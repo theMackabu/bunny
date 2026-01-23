@@ -51,6 +51,7 @@ void run_vm(VM* vm) {
     [OP_OBJ_SET] = &&op_obj_set,
     [OP_CALL_VALUE] = &&op_call_value,
     [OP_LOAD_GLOBAL] = &&op_load_global,
+    [OP_STR_CONCAT] = &&op_str_concat,
     [OP_HALT] = &&op_halt
   };
   
@@ -389,6 +390,38 @@ void run_vm(VM* vm) {
       goto op_halt;
     }
     vm_push(vm, vm->globals.values[idx]);
+    NEXT();
+  }
+  
+  op_str_concat: {
+    int count = (int)vm->code[pc].operand;
+    if (count == 0) {
+      ObjString* empty = gc_string(vm, "", 0);
+      vm_push(vm, bunny_str(empty));
+      NEXT();
+    }
+    
+    size_t total_len = 0;
+    for (int i = 0; i < count; i++) {
+      bunny_t val = vm->stack[vm->sp - count + i];
+      char* str = bunny_to_string(&vm->arena, val);
+      total_len += strlen(str);
+    }
+    
+    char* result = ARENA_NEW_N(&vm->arena, char, total_len + 1);
+    char* ptr = result;
+    for (int i = 0; i < count; i++) {
+      bunny_t val = vm->stack[vm->sp - count + i];
+      char* str = bunny_to_string(&vm->arena, val);
+      size_t len = strlen(str);
+      memcpy(ptr, str, len);
+      ptr += len;
+    }
+    *ptr = '\0';
+    
+    vm->sp -= count;
+    ObjString* obj = gc_string(vm, result, total_len);
+    vm_push(vm, bunny_str(obj));
     NEXT();
   }
   

@@ -1,12 +1,12 @@
 let x = 0;
 
 while (x < 5) {
-  std.io.println(x);
+  std.io.println(`iteration ${x}`);
   x = x + 1;
 }
 
-if (x == 5) std.io.println("done");
-else std.io.println("error");
+if (x == 5) std.io.println(`loop completed with x = ${x}`);
+else std.io.println(`error: x = ${x}`);
 
 const msg = "hello";
-std.io.println(msg);
+std.io.println(`msg = ${msg}`);
