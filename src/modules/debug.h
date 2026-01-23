@@ -24,6 +24,7 @@ static void ast_print(ASTNode* node, int indent) {
     [NODE_BINARY] = &&ast_binary,
     [NODE_NUMBER] = &&ast_number,
     [NODE_STRING] = &&ast_string,
+    [NODE_BOOL] = &&ast_bool,
     [NODE_IDENT] = &&ast_ident,
     [NODE_EXPR_STMT] = &&ast_expr_stmt,
     [NODE_IF] = &&ast_if,
@@ -88,6 +89,11 @@ static void ast_print(ASTNode* node, int indent) {
 
   ast_string: {
     printf("String: \"%s\"\n", node->as.string);
+    return;
+  }
+
+  ast_bool: {
+    printf("Bool: %s\n", node->as.boolean ? "true" : "false");
     return;
   }
 
@@ -201,6 +207,7 @@ static void ast_print(ASTNode* node, int indent) {
 static void print_bytecode(VM* vm) {
   static const char* names[] = {
     [OP_CONST] = "CONST",
+    [OP_BOOL] = "BOOL",
     [OP_STR_IMM] = "STR_IMM",
     [OP_LOADK] = "LOADK",
     [OP_LOAD] = "LOAD",

@@ -7,6 +7,7 @@
 
 typedef enum {
   OP_CONST,
+  OP_BOOL,
   OP_STR_IMM,
   OP_LOADK,
   OP_LOAD,
@@ -245,6 +246,7 @@ struct VM {
   int cfunc_count;
   int cfunc_cap;
   int code_size;
+  int code_cap;
   int entry_point;
   int sp;
   int csp;

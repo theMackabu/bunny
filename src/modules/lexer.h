@@ -67,6 +67,8 @@ static const char* INTERN_WHILE = NULL;
 static const char* INTERN_LET = NULL;
 static const char* INTERN_CONST = NULL;
 static const char* INTERN_VOID = NULL;
+static const char* INTERN_TRUE = NULL;
+static const char* INTERN_FALSE = NULL;
 
 typedef enum {
   PROP_UNKNOWN = 0,
@@ -94,6 +96,8 @@ static void intern_init(Arena* a) {
   INTERN_LET = intern_string(a, "let", 3);
   INTERN_CONST = intern_string(a, "const", 5);
   INTERN_VOID = intern_string(a, "void", 4);
+  INTERN_TRUE = intern_string(a, "true", 4);
+  INTERN_FALSE = intern_string(a, "false", 5);
   
   prop_interns[PROP_LENGTH] = intern_string(a, "length", 6);
 }
@@ -116,6 +120,8 @@ typedef enum {
   TOK_IDENT = 30,
   TOK_NUMBER,
   TOK_STRING,
+  TOK_TRUE,
+  TOK_FALSE,
   
   // delimiters
   TOK_LPAREN = 40,
@@ -171,6 +177,7 @@ static TokenType parse_keyword(const char* str, size_t len) {
       break;
     case 'f':
       K("fn", TOK_FN);
+      K("false", TOK_FALSE);
       break;
     case 'i':
       K("if", TOK_IF);
@@ -180,6 +187,9 @@ static TokenType parse_keyword(const char* str, size_t len) {
       break;
     case 'r':
       K("return", TOK_RETURN);
+      break;
+    case 't':
+      K("true", TOK_TRUE);
       break;
     case 'v':
       K("void", TOK_VOID);
@@ -365,6 +375,8 @@ static Token scan_token(Lexer* lex) {
     if (tok.value == INTERN_LET) { tok.type = TOK_LET; return tok; }
     if (tok.value == INTERN_CONST) { tok.type = TOK_CONST; return tok; }
     if (tok.value == INTERN_VOID) { tok.type = TOK_VOID; return tok; }
+    if (tok.value == INTERN_TRUE) { tok.type = TOK_TRUE; return tok; }
+    if (tok.value == INTERN_FALSE) { tok.type = TOK_FALSE; return tok; }
     
     tok.type = parse_keyword(tok.value, len);
     return tok;

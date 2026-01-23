@@ -20,6 +20,7 @@ void run_vm(VM* vm) {
   
   static void* dispatch[] = {
     [OP_CONST] = &&op_const,
+    [OP_BOOL] = &&op_bool,
     [OP_STR_IMM] = &&op_str_imm,
     [OP_LOADK] = &&op_loadk,
     [OP_LOAD] = &&op_load,
@@ -58,6 +59,11 @@ void run_vm(VM* vm) {
   
   op_const: {
     vm_push(vm, bunny_num((int)vm->code[pc].operand));
+    NEXT();
+  }
+  
+  op_bool: {
+    vm_push(vm, bunny_bool((int)vm->code[pc].operand));
     NEXT();
   }
   

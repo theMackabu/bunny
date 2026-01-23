@@ -12,5 +12,5 @@ std.io.println(info);
 std.io.println(info.bytes);
 std.io.println(info.objects);
 
-std.io.println("std:")
-std.io.println(std);
+std.io.println("global:")
+std.io.println(global);

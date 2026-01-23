@@ -124,12 +124,15 @@ static ASTNode* parse_primary_ast(Lexer* lex) {
   static void* dispatch[] = {
     [TOK_NUMBER] = &&parse_number,
     [TOK_STRING] = &&parse_string,
+    [TOK_TRUE] = &&parse_bool,
+    [TOK_FALSE] = &&parse_bool,
     [TOK_IDENT] = &&parse_ident,
     [TOK_LBRACKET] = &&parse_array,
     [TOK_LBRACE] = &&parse_object
   };
 
   if (lex->current.type == TOK_NUMBER || lex->current.type == TOK_STRING || 
+      lex->current.type == TOK_TRUE || lex->current.type == TOK_FALSE ||
       lex->current.type == TOK_IDENT || lex->current.type == TOK_LBRACKET ||
       lex->current.type == TOK_LBRACE)
     goto *dispatch[lex->current.type];
@@ -147,6 +150,14 @@ static ASTNode* parse_primary_ast(Lexer* lex) {
     SrcLoc loc = {lex->current.line, lex->current.col};
     ASTNode* node = ast_alloc_loc(lex->arena, NODE_STRING, loc);
     node->as.string = arena_strdup(lex->arena, lex->current.value);
+    lexer_advance(lex);
+    return parse_postfix_ast(lex, node);
+  }
+
+  parse_bool: {
+    SrcLoc loc = {lex->current.line, lex->current.col};
+    ASTNode* node = ast_alloc_loc(lex->arena, NODE_BOOL, loc);
+    node->as.boolean = lex->current.type == TOK_TRUE ? 1 : 0;
     lexer_advance(lex);
     return parse_postfix_ast(lex, node);
   }

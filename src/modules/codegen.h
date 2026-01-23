@@ -70,6 +70,7 @@ static void codegen_expr(VM* vm, ASTNode* node, Function* current_func, Locals* 
   static void* dispatch[] = {
     [NODE_NUMBER] = &&expr_number,
     [NODE_STRING] = &&expr_string,
+    [NODE_BOOL] = &&expr_bool,
     [NODE_IDENT] = &&expr_ident,
     [NODE_BINARY] = &&expr_binary,
     [NODE_CALL] = &&expr_call,
@@ -93,6 +94,11 @@ static void codegen_expr(VM* vm, ASTNode* node, Function* current_func, Locals* 
 
   expr_number: {
     emit(vm, OP_CONST, node->as.number);
+    goto done;
+  }
+
+  expr_bool: {
+    emit(vm, OP_BOOL, node->as.boolean);
     goto done;
   }
 
@@ -262,6 +268,7 @@ static void codegen_stmt(VM* vm, ASTNode* node, Function* current_func, Locals* 
     [NODE_FUNC_DEF] = &&stmt_done,
     [NODE_NUMBER] = &&stmt_done,
     [NODE_STRING] = &&stmt_done,
+    [NODE_BOOL] = &&stmt_done,
     [NODE_IDENT] = &&stmt_done,
     [NODE_BINARY] = &&stmt_done,
     [NODE_CALL] = &&stmt_done,
@@ -448,7 +455,7 @@ static void codegen_func(VM* vm, ASTNode* node) {
   FuncDefNode* def = &node->as.func_def;
   
   if (vm->func_count >= vm->func_cap) {
-    int new_cap = vm->func_cap * 2;
+    int new_cap = vm->func_cap ? vm->func_cap * 2 : 4;
     vm->functions = ARENA_GROW(&vm->arena, vm->functions, vm->func_count, new_cap, Function);
     vm->func_cap = new_cap;
   }

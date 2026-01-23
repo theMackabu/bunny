@@ -23,6 +23,7 @@ typedef enum {
   NODE_BINARY,
   NODE_NUMBER,
   NODE_STRING,
+  NODE_BOOL,
   NODE_IDENT,
   NODE_EXPR_STMT,
   NODE_IF,
@@ -164,6 +165,7 @@ struct ASTNode {
     MethodCallNode method_call;
     int number;
     char* string;
+    int boolean;
     char* ident;
     ASTNode* expr_stmt;
   } as;
@@ -214,6 +216,7 @@ static int ast_expr_stack_depth(ASTNode* node) {
   static void* dispatch[] = {
     [NODE_NUMBER] = &&depth_one,
     [NODE_STRING] = &&depth_one,
+    [NODE_BOOL] = &&depth_one,
     [NODE_IDENT] = &&depth_one,
     [NODE_BINARY] = &&depth_binary,
     [NODE_CALL] = &&depth_call,
@@ -326,6 +329,7 @@ static int ast_count_instructions(ASTNode* node) {
     [NODE_EXPR_STMT] = &&count_expr_stmt,
     [NODE_NUMBER] = &&count_one,
     [NODE_STRING] = &&count_one,
+    [NODE_BOOL] = &&count_one,
     [NODE_IDENT] = &&count_one,
     [NODE_BINARY] = &&count_binary,
     [NODE_CALL] = &&count_call,
@@ -413,7 +417,7 @@ static int ast_count_instructions(ASTNode* node) {
   }
   
   count_property: {
-    return ast_count_instructions(node->as.property.object) + 1;
+    return ast_count_instructions(node->as.property.object) + 2;
   }
   
   count_object: {
@@ -451,6 +455,7 @@ static int ast_max_stack_depth(ASTNode* node) {
     [NODE_EXPR_STMT] = &&max_expr_stmt,
     [NODE_NUMBER] = &&max_expr,
     [NODE_STRING] = &&max_expr,
+    [NODE_BOOL] = &&max_expr,
     [NODE_IDENT] = &&max_expr,
     [NODE_BINARY] = &&max_expr,
     [NODE_CALL] = &&max_expr,

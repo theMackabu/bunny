@@ -287,6 +287,13 @@ static void gc_drain_work(GCContext* ctx) {
   }
 }
 
+static void gc_update_module(GCContext* ctx, Module* mod) {
+  mod->obj = gc_update_val(ctx, mod->obj);
+  range(i, mod->child_count) {
+    gc_update_module(ctx, &mod->children[i]);
+  }
+}
+
 static size_t gc_compact(VM* vm) {
   if (!vm->gc.objects) return 0;
   
@@ -316,6 +323,8 @@ static size_t gc_compact(VM* vm) {
   range(i, vm->globals.count) {
     vm->globals.values[i] = gc_update_val(&ctx, vm->globals.values[i]);
   }
+  
+  gc_update_module(&ctx, &vm->root);
   
   range(i, vm->strings.cap) {
     ObjString* entry = vm->strings.entries[i];

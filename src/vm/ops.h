@@ -16,6 +16,7 @@ VM* vm_create(int code_cap, int stack_cap, Arena* parse_arena) {
   
   vm->code = ARENA_NEW_N(&vm->arena, Instruction, code_cap);
   vm->code_size = 0;
+  vm->code_cap = code_cap;
   vm->entry_point = 0;
   
   vm->stack = malloc(sizeof(bunny_t) * stack_cap);
@@ -129,6 +130,10 @@ static inline void emit_set_loc(int line, int col) {
 }
 
 static inline void emit(VM* vm, Opcode op, int64_t operand) {
+  if (vm->code_size >= vm->code_cap) {
+    vm_error(vm, "bytecode buffer overflow (cap=%d)", vm->code_cap);
+    return;
+  }
   vm->code[vm->code_size].op = op;
   vm->code[vm->code_size].operand = operand;
   vm->code[vm->code_size].loc = current_emit_loc;
