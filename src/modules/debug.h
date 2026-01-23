@@ -2,9 +2,10 @@
 #define DEBUG_H
 
 #include <time.h>
-#include "ast.h"
 #include "vm/types.h"
-#include "utils.h"
+
+#include "modules/ast.h"
+#include "modules/utils.h"
 
 static inline double get_time_ms(void) {
   struct timespec ts;

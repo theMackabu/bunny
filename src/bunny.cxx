@@ -1,9 +1,10 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "utils.h"
-#include "runtime.h"
 #include "builtin.h"
+
+#include "modules/utils.h"
+#include "modules/runtime.h"
 
 static char *read_file(const char *filename, size_t *len) {
   FILE *fp = fopen(filename, "rb");

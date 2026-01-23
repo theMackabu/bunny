@@ -1,8 +1,8 @@
 #ifndef VM_GC_H
 #define VM_GC_H
 
-#include "types.h"
-#include "utils.h"
+#include "vm/types.h"
+#include "modules/utils.h"
 
 #define GC_MIN_HEAP_SIZE (64 * 1024)
 #define GC_SHRINK_THRESHOLD 4

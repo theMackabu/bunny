@@ -8,8 +8,8 @@ project('bunny', 'cpp', default_options: [
   'strip=true'
 ], version: '0.1.1')
 
+stb = include_directories('src')
 include = include_directories('include')
-src_stb = include_directories('src', 'src/modules')
 
 sources = run_command('sh', '-c', 
   'cd "$MESON_SOURCE_ROOT" && ls src/*.cxx',
@@ -18,6 +18,6 @@ sources = run_command('sh', '-c',
 
 executable('bunny',
   files(sources),
-  include_directories: [include, src_stb],
+  include_directories: [stb, include],
   cpp_args: ['-Wno-c99-designator'],
 )

@@ -4,9 +4,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "types.h"
-#include "gc.h"
-#include "utils.h"
+#include "vm/gc.h"
+#include "vm/types.h"
+#include "modules/utils.h"
 
 VM* vm_create(int code_cap, int stack_cap, Arena* parse_arena) {
   VM* vm = (VM*)malloc(sizeof(VM));

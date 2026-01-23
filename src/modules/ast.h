@@ -5,8 +5,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "utils.h"
 #include "vm/mem.h"
+#include "modules/utils.h"
 
 typedef struct {
   int line;

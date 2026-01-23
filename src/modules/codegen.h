@@ -1,10 +1,10 @@
 #ifndef CODEGEN_H
 #define CODEGEN_H
 
-#include "ast.h"
-#include "lexer.h"
 #include "vm/ops.h"
-#include "utils.h"
+#include "modules/ast.h"
+#include "modules/lexer.h"
+#include "modules/utils.h"
 
 #define vm_error_at(vm, loc, fmt, ...) \
   vm_error(vm, "[%d:%d] " fmt, (loc).line, (loc).col, ##__VA_ARGS__)

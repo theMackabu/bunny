@@ -1,8 +1,9 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "utils.h"
 #include "builtin.h"
+#include "modules/bunny.h"
+#include "modules/utils.h"
 
 bunny_t console_log(VM* vm, bunny_t* args, int argc) {
   each_arg(i, args, argc) {
