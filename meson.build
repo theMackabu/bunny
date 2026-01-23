@@ -17,7 +17,7 @@ sources = run_command('sh', '-c',
 ).stdout().strip().split()
 
 executable('bunny',
-  files(sources),
+  ['src/bunny.cxx'] + files(sources),
   include_directories: [stb, include],
   cpp_args: ['-Wno-c99-designator'],
 )
