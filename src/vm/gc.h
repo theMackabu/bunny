@@ -454,6 +454,17 @@ static inline void strtab_add(StringTable* t, ObjString* str) {
   t->count++;
 }
 
+static inline ObjString* gc_string_raw(VM* vm, const char* chars, size_t len) {
+  gc_maybe_collect(vm);
+  size_t size = sizeof(ObjString) + len + 1;
+  ObjString* str = (ObjString*)gc_alloc_obj(&vm->gc, size, OBJ_STRING);
+  str->hash = hash_string(chars, len);
+  str->len = len;
+  memcpy(str->data, chars, len);
+  str->data[len] = '\0';
+  return str;
+}
+
 static inline ObjString* gc_string(VM* vm, const char* chars, size_t len) {
   uint64_t hash = hash_string(chars, len);
   

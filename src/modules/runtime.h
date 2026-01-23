@@ -20,6 +20,7 @@ private:
     ASTStats stats;
     Arena parse_arena;
     double start_time;
+    double exec_start;
   } runtime;
 
 public:
@@ -92,9 +93,15 @@ public:
     runtime = {0};
   }
 
-  void debug() {
+  void debug_pre() {
     double startup_ms = runtime.start_time > 0 ? get_time_ms() - runtime.start_time : 0;
-    print_debug(runtime.source, runtime.ast, runtime.stats, runtime.vm, startup_ms);
+    print_debug_pre(runtime.source, runtime.ast, runtime.stats, runtime.vm, startup_ms);
+    runtime.exec_start = get_time_ms();
+  }
+  
+  void debug_post() {
+    double exec_ms = get_time_ms() - runtime.exec_start;
+    print_debug_post(runtime.vm, exec_ms);
   }
 
   void global(const char* name, bunny_t val) {

@@ -1,0 +1,63 @@
+const iterations = 50000;
+console.log("=== GC Stress Test ===");
+console.log(`Iterations: ${iterations}`);
+console.log(`Initial: ${Bunny.mem.info()}`);
+
+let collected_total = 0;
+
+console.log("\n[Phase 1] Rapid temporary allocations...");
+let i = 0;
+while (i < iterations) {
+  let temp = [`garbage_${i}`, i * 2, { x: i }];
+  i++;
+}
+let info1 = Bunny.mem.info();
+console.log(`  Memory after ${iterations} temps: ${info1}`);
+
+console.log("\n[Phase 2] Force collection...");
+let before = Bunny.mem.info().bytes;
+let freed = Bunny.mem.collect();
+collected_total = collected_total + freed;
+let after = Bunny.mem.info();
+console.log(`  Freed: ${freed} bytes`);
+console.log(`  Memory: ${after}`);
+
+console.log("\n[Phase 3] String churn...");
+i = 0;
+while (i < iterations) {
+  let s1 = `string_a_${i}_padding`;
+  let s2 = `string_b_${i}_padding`;
+  let s3 = `${s1}_${s2}`;
+  i++;
+}
+freed = Bunny.mem.collect();
+collected_total = collected_total + freed;
+console.log(`  Freed: ${freed} bytes`);
+console.log(`  Memory: ${Bunny.mem.info()}`);
+
+console.log("\n[Phase 4] Object churn...");
+i = 0;
+while (i < iterations) {
+  let obj = { id: i, data: `obj_${i}`, nested: { a: 1, b: 2 } };
+  i++;
+}
+freed = Bunny.mem.collect();
+collected_total = collected_total + freed;
+console.log(`  Freed: ${freed} bytes`);
+console.log(`  Memory: ${Bunny.mem.info()}`);
+
+console.log("\n[Phase 5] Mixed allocation storm...");
+i = 0;
+while (i < iterations * 2) {
+  let arr = [i, `item_${i}`, { v: i }];
+  let obj = { arr: [1, 2, 3], s: `str_${i}` };
+  i++;
+}
+freed = Bunny.mem.collect();
+collected_total = collected_total + freed;
+console.log(`  Freed: ${freed} bytes`);
+console.log(`  Memory: ${Bunny.mem.info()}`);
+
+console.log("\n=== Stress Test Complete ===");
+console.log(`Total collected: ${collected_total} bytes`);
+console.log(`Final: ${Bunny.mem.info()}`);

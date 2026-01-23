@@ -301,7 +301,7 @@ static void print_arena(Arena* a, const char* name) {
  );
 }
 
-static inline void print_debug(const char* source, ASTNode* ast, ASTStats stats, VM* vm, double startup_ms) {
+static inline void print_debug_pre(const char* source, ASTNode* ast, ASTStats stats, VM* vm, double startup_ms) {
   printf("startup: %.3fms\n\n", startup_ms);
   printf("source:\n%s\n\n", source);
   printf("ast (code_cap=%d, stack_cap=%d):\n", stats.code_size, stats.max_stack);
@@ -310,6 +310,14 @@ static inline void print_debug(const char* source, ASTNode* ast, ASTStats stats,
   print_bytecode(vm);
   print_arena(&vm->arena, "vm");
   print_gc(vm);
+}
+
+static inline void print_debug_post(VM* vm, double exec_ms) {
+  printf("\n");
+  
+  print_arena(&vm->arena, "vm");
+  print_gc(vm);
+  printf("vm execution: %.3fms\n", exec_ms);
 }
 
 #endif

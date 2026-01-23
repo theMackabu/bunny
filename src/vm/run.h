@@ -406,23 +406,27 @@ void run_vm(VM* vm) {
     size_t total_len = 0;
     for (int i = 0; i < count; i++) {
       bunny_t val = vm->stack[vm->sp - count + i];
-      char* str = bunny_to_string(&vm->arena, val);
-      total_len += strlen(str);
+      ObjString* s = bunny_as_str(val);
+      if (s) total_len += s->len; else {
+        char* str = bunny_to_string(&vm->arena, val);
+        vm->stack[vm->sp - count + i] = bunny_str(gc_string(vm, str, strlen(str)));
+        total_len += bunny_as_str(vm->stack[vm->sp - count + i])->len;
+      }
     }
     
     char* result = ARENA_NEW_N(&vm->arena, char, total_len + 1);
     char* ptr = result;
-    for (int i = 0; i < count; i++) {
-      bunny_t val = vm->stack[vm->sp - count + i];
-      char* str = bunny_to_string(&vm->arena, val);
-      size_t len = strlen(str);
-      memcpy(ptr, str, len);
-      ptr += len;
-    }
-    *ptr = '\0';
     
+    for (int i = 0; i < count; i++) {
+      ObjString* s = bunny_as_str(vm->stack[vm->sp - count + i]);
+      memcpy(ptr, s->data, s->len);
+      ptr += s->len;
+    }
+    
+    *ptr = '\0';
     vm->sp -= count;
-    ObjString* obj = gc_string(vm, result, total_len);
+    
+    ObjString* obj = gc_string_raw(vm, result, total_len);
     vm_push(vm, bunny_str(obj));
     NEXT();
   }

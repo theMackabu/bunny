@@ -221,6 +221,11 @@ static const uint8_t char_class[128] = {
   ['/'] = C_SLASH,
 };
 
+static const char escape_table[256] = {
+  ['n'] = '\n', ['t'] = '\t', ['r'] = '\r',
+  ['\\'] = '\\', ['"'] = '"', ['\''] = '\'', ['0'] = '\0',
+};
+
 static int skiptonext(const char* code, int len, int pos, int* had_newline) {
   const char* p = code + pos;
   const char* end = code + len;
@@ -321,16 +326,20 @@ static void sb_init(StringBuilder* sb, Arena* a) {
   sb->data[0] = '\0';
 }
 
-static void sb_append(StringBuilder* sb, const char* str) {
-  size_t str_len = strlen(str);
+static void sb_append_n(StringBuilder* sb, const char* str, size_t str_len) {
   if (sb->len + str_len + 1 > sb->cap) {
     size_t new_cap = sb->cap;
     while (new_cap < sb->len + str_len + 1) new_cap *= 2;
     sb->data = ARENA_GROW(sb->arena, sb->data, sb->len, new_cap, char);
     sb->cap = new_cap;
   }
-  memcpy(sb->data + sb->len, str, str_len + 1);
+  memcpy(sb->data + sb->len, str, str_len);
   sb->len += str_len;
+  sb->data[sb->len] = '\0';
+}
+
+static void sb_append(StringBuilder* sb, const char* str) {
+  sb_append_n(sb, str, strlen(str));
 }
 
 static void sb_append_char(StringBuilder* sb, char c) {
@@ -470,39 +479,55 @@ static Token scan_token(Lexer* lex) {
     return tok;
   }
   
-  if (c == '"') {
+  if (c == '"' || c == '\'') {
+    char quote = c;
     lex->pos++;
-    int start = lex->pos;
-    while (lex->src[lex->pos] && lex->src[lex->pos] != '"') {
-      if (lex->src[lex->pos] == '\\' && lex->src[lex->pos + 1]) lex->pos++;
-      lex->pos++;
-    }
-    int len = lex->pos - start;
     
-    tok.value = ARENA_NEW_N(lex->arena, char, len + 1);
-    memcpy(tok.value, &lex->src[start], len);
-    tok.value[len] = '\0';
+    const char* start = lex->src + lex->pos;
+    const char* end = lex->src + lex->len;
+    const char* p = start;
+    
+    while (p < end && *p != quote && *p != '\\') {
+      if (*p == '\n') lex->line++;
+      p++;
+    }
+    
+    if (p >= end || *p == quote) {
+      int len = (int)(p - start);
+      tok.value = ARENA_NEW_N(lex->arena, char, len + 1);
+      memcpy(tok.value, start, len);
+      tok.value[len] = '\0';
+      tok.type = TOK_STRING;
+      lex->pos = (int)(p - lex->src);
+      if (lex->pos < lex->len) lex->pos++;
+      return tok;
+    }
+    
+    StringBuilder sb;
+    sb_init(&sb, lex->arena);
+    sb_append_n(&sb, start, (int)(p - start));
+    lex->pos = (int)(p - lex->src);
+    
+    while (lex->pos < lex->len && lex->src[lex->pos] != quote) {
+      char ch = lex->src[lex->pos];
+      
+      if (ch == '\\' && lex->pos + 1 < lex->len) {
+        lex->pos++;
+        unsigned char esc = (unsigned char)lex->src[lex->pos];
+        char mapped = escape_table[esc];
+        sb_append_char(&sb, mapped ? mapped : (char)esc);
+        lex->pos++;
+      } else {
+        if (ch == '\n') lex->line++;
+        sb_append_char(&sb, ch);
+        lex->pos++;
+      }
+    }
+    
+    tok.value = sb.data;
     tok.type = TOK_STRING;
     
-    if (lex->src[lex->pos] == '"') lex->pos++;
-    return tok;
-  }
-  
-  if (c == '\'') {
-    lex->pos++;
-    int start = lex->pos;
-    while (lex->src[lex->pos] && lex->src[lex->pos] != '\'') {
-      if (lex->src[lex->pos] == '\\' && lex->src[lex->pos + 1]) lex->pos++;
-      lex->pos++;
-    }
-    int len = lex->pos - start;
-    
-    tok.value = ARENA_NEW_N(lex->arena, char, len + 1);
-    memcpy(tok.value, &lex->src[start], len);
-    tok.value[len] = '\0';
-    tok.type = TOK_STRING;
-    
-    if (lex->src[lex->pos] == '\'') lex->pos++;
+    if (lex->pos < lex->len) lex->pos++;
     return tok;
   }
   

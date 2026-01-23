@@ -59,16 +59,13 @@ int main(int argc, char** argv) {
     return EXIT_FAILURE; 
   }
   
-  if (debug) bunny.debug();
-  double vm_start = debug ? get_time_ms() : 0;
+  if (debug) bunny.debug_pre();
   
   if (bunny.run() == BunnyRuntime::ERR) { 
     return EXIT_FAILURE; 
   }
   
-  if (debug) {
-    printf("vm execution: %.3fms\n", get_time_ms() - vm_start);
-  }
+  if (debug) bunny.debug_post();
 
   return EXIT_SUCCESS;
 }
