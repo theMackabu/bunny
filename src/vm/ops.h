@@ -9,7 +9,7 @@
 #include "utils.h"
 
 VM* vm_create(int code_cap, int stack_cap, Arena* parse_arena) {
-  VM* vm = malloc(sizeof(VM));
+  VM* vm = (VM*)malloc(sizeof(VM));
   
   arena_init(&vm->arena, 4096);
   gc_init(&vm->gc);
@@ -19,10 +19,10 @@ VM* vm_create(int code_cap, int stack_cap, Arena* parse_arena) {
   vm->code_cap = code_cap;
   vm->entry_point = 0;
   
-  vm->stack = malloc(sizeof(bunny_t) * stack_cap);
+  vm->stack = (bunny_t*)malloc(sizeof(bunny_t) * stack_cap);
   vm->sp = 0;
   
-  vm->call_stack = malloc(sizeof(int) * 64);
+  vm->call_stack = (int*)malloc(sizeof(int) * 64);
   vm->csp = 0;
   
   vm->functions = ARENA_NEW_N(&vm->arena, Function, 16);

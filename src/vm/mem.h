@@ -43,7 +43,7 @@ static inline size_t align_up(size_t size, size_t align) {
 }
 
 static ArenaBlock* arena_new_block(size_t size) {
-  ArenaBlock* block = malloc(sizeof(ArenaBlock) + size);
+  ArenaBlock* block = (ArenaBlock*)malloc(sizeof(ArenaBlock) + size);
   block->next = NULL;
   block->cap = size;
   block->used = 0;
@@ -95,7 +95,7 @@ static inline void* arena_alloc(Arena* a, size_t size, size_t align) {
 
 static inline char* arena_strdup(Arena* a, const char* s) {
   size_t len = strlen(s);
-  char* copy = arena_alloc(a, len + 1, 1);
+  char* copy = (char*)arena_alloc(a, len + 1, 1);
   memcpy(copy, s, len + 1);
   return copy;
 }
@@ -130,7 +130,7 @@ static inline void gc_free_all(GC* gc) {
 struct VM;
 
 static inline void* gc_alloc_obj(GC* gc, size_t size, uint8_t type) {
-  Obj* obj = calloc(1, size);
+  Obj* obj = (Obj*)calloc(1, size);
   obj->type = type;
   obj->marked = 0;
   obj->next = gc->objects;

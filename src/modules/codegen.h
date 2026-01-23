@@ -498,7 +498,7 @@ static void codegen_func(VM* vm, ASTNode* node) {
 
 void codegen_program(VM* vm, ASTNode* ast) {
   NodeList* items = &ast->as.program;
-  ASTNode* stmts[items->count];
+  ASTNode** stmts = new ASTNode*[items->count];
   int stmt_count = 0;
   
   each(i, items) {
@@ -513,6 +513,7 @@ void codegen_program(VM* vm, ASTNode* ast) {
   Locals locals = {0};
   range(i, stmt_count) codegen_stmt(vm, stmts[i], NULL, &locals);
   
+  delete[] stmts;
   vm->code[reserve_addr].operand = locals.count;
   emit(vm, OP_HALT, 0);
 }

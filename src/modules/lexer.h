@@ -433,7 +433,7 @@ static Token scan_token(Lexer* lex) {
   }
   
   if (c < 128 && single_char_tok[c]) {
-    tok.type = single_char_tok[c];
+    tok.type = (TokenType)single_char_tok[c];
     lex->pos++;
     return tok;
   }

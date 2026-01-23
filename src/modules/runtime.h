@@ -10,154 +10,100 @@
 #include "vm/ops.h"
 #include "vm/run.h"
 
-typedef struct {
-  char *source;
-  Lexer *lex;
-  ASTNode *ast;
-  VM *vm;
-  ASTStats stats;
-  Arena parse_arena;
-} Runtime;
+class BunnyRuntime {
+private:
+  struct {
+    char *source;
+    Lexer *lex;
+    ASTNode *ast;
+    VM *vm;
+    ASTStats stats;
+    Arena parse_arena;
+    double start_time;
+  } runtime;
 
-static double bunny_start_time = 0;
-static Runtime bunny_runtime = {0};
-static Runtime *const rt = &bunny_runtime;
+public:
+  enum Result { OK, ERR };
 
-static inline Module* bunny_init(char *source) {
-  *rt = (Runtime){0};
-  arena_init(&rt->parse_arena, 4096);
-  
-  rt->source = source;
-  rt->lex = lexer_create(&rt->parse_arena, source);
-  rt->ast = parse_program_ast(rt->lex);
-  rt->stats = ast_analyze(rt->ast);
-  rt->vm = vm_create(rt->stats.code_size, rt->stats.max_stack, &rt->parse_arena);
-  
-  return &rt->vm->root;
-}
-
-static inline Module* bunny_module(Module* parent, const char* name) {
-  return vm_module(rt->vm, parent, name);
-}
-
-static inline void bunny_fn(Module* m, const char* name, cfunc_fn fn) {
-  vm_fn(rt->vm, m, name, fn);
-}
-
-static inline Module* bunny_root(void) {
-  return &rt->vm->root;
-}
-
-static inline int bunny_compile(void) {
-  if (rt->lex->error) {
-    fprintf(stderr, "syntax error: %s\n", rt->lex->error); return 0;
+  BunnyRuntime() {
+    runtime = {0};
+    arena_init(&runtime.parse_arena, 4096);
+    runtime.start_time = get_time_ms();
   }
-  codegen_program(rt->vm, rt->ast);
-  if (rt->vm->error) {
-    fprintf(stderr, "compile error: %s\n", rt->vm->error); return 0;
+
+  ~BunnyRuntime() {
+    dispose();
   }
-  return 1;
-}
 
-static inline int bunny_run(void) {
-  run_vm(rt->vm);
-  if (rt->vm->error) {
-    fprintf(stderr, "runtime error: %s\n", rt->vm->error); return 0;
+  Module* init(char *source) {
+    runtime.source = source;
+    runtime.lex = lexer_create(&runtime.parse_arena, source);
+    runtime.ast = parse_program_ast(runtime.lex);
+    runtime.stats = ast_analyze(runtime.ast);
+    runtime.vm = vm_create(runtime.stats.code_size, runtime.stats.max_stack, &runtime.parse_arena);
+    return &runtime.vm->root;
   }
-  return 1;
-}
 
-static inline void bunny_free(void) {
-  arena_free(&rt->parse_arena);
-  vm_free(rt->vm);
-  free(rt->source);
-  *rt = (Runtime){0};
-}
+  Module* root() {
+    return &runtime.vm->root;
+  }
 
-static inline void bunny_debug(void) {
-  double startup_ms = bunny_start_time > 0 ? get_time_ms() - bunny_start_time : 0;
-  print_debug(rt->source, rt->ast, rt->stats, rt->vm, startup_ms);
-}
+  Module* module(Module* parent, const char* name) {
+    return vm_module(runtime.vm, parent, name);
+  }
 
-static inline bunny_t bunny_string_val(VM* vm, const char* str) {
-  return bunny_str(gc_string(vm, str, strlen(str)));
-}
+  Module* def(Module* parent, const char* name) {
+    Module* m = module(parent, name);
+    global(name, m->obj);
+    return m;
+  }
 
-static inline bunny_t bunny_array_val(VM* vm, int cap) {
-  return bunny_arr(gc_array(vm, cap));
-}
+  void fn(Module* m, const char* name, cfunc_fn fn) {
+    vm_fn(runtime.vm, m, name, fn);
+  }
 
-static inline bunny_t bunny_object_val(VM* vm, int cap) {
-  return bunny_obj((Obj*)gc_object(vm, cap));
-}
+  Result compile() {
+    if (runtime.lex->error) {
+      fprintf(stderr, "syntax error: %s\n", runtime.lex->error);
+      return ERR;
+    }
+    codegen_program(runtime.vm, runtime.ast);
+    if (runtime.vm->error) {
+      fprintf(stderr, "compile error: %s\n", runtime.vm->error);
+      return ERR;
+    }
+    return OK;
+  }
 
-static inline void bunny_array_push_val(bunny_t arr, bunny_t val) {
-  ObjArray* a = bunny_as_arr(arr);
-  if (a) gc_array_push(a, val);
-}
+  Result run() {
+    run_vm(runtime.vm);
+    if (runtime.vm->error) {
+      fprintf(stderr, "runtime error: %s\n", runtime.vm->error);
+      return ERR;
+    }
+    return OK;
+  }
 
-static inline void bunny_object_set_val(bunny_t obj, bunny_t key, bunny_t val) {
-  ObjObject* o = bunny_as_object(obj);
-  if (o) obj_set(o, key, val);
-}
+  void dispose() {
+    if (!runtime.vm) return;
+    arena_free(&runtime.parse_arena);
+    vm_free(runtime.vm);
+    if (runtime.source) ::free(runtime.source);
+    runtime = {0};
+  }
 
-static inline bunny_t bunny_object_get_val(bunny_t obj, bunny_t key) {
-  ObjObject* o = bunny_as_object(obj);
-  return o ? obj_get(o, key) : bunny_nil();
-}
+  void debug() {
+    double startup_ms = runtime.start_time > 0 ? get_time_ms() - runtime.start_time : 0;
+    print_debug(runtime.source, runtime.ast, runtime.stats, runtime.vm, startup_ms);
+  }
 
-static inline void bunny_global_val(const char* name, bunny_t val) {
-  vm_global(rt->vm, name, val);
-}
+  void global(const char* name, bunny_t val) {
+    vm_global(runtime.vm, name, val);
+  }
 
-static inline bunny_t bunny_module_obj(Module* m) {
-  return m->obj;
-}
-
-static const struct {
-  Module* (*init)(char *source);
-  Module* (*root)(void);
-  Module* (*module)(Module* parent, const char* name);
-  void (*fn)(Module* m, const char* name, cfunc_fn fn);
-  int (*compile)(void);
-  int (*run)(void);
-  void (*free)(void);
-  void (*debug)(void);
-  bunny_t (*call)(VM* vm, const char* path, bunny_t* args, int argc);
-  bunny_t (*error)(VM* vm, const char* msg);
-  bunny_t (*nil)(void);
-  bunny_t (*num)(double v);
-  bunny_t (*string)(VM* vm, const char* str);
-  bunny_t (*array)(VM* vm, int cap);
-  bunny_t (*object)(VM* vm, int cap);
-  void (*push)(bunny_t arr, bunny_t val);
-  void (*set)(bunny_t obj, bunny_t key, bunny_t val);
-  bunny_t (*get)(bunny_t obj, bunny_t key);
-  void (*global)(const char* name, bunny_t val);
-  bunny_t (*module_obj)(Module* m);
-  double *start_time;
-} Bunny = {
-  .init = bunny_init,
-  .root = bunny_root,
-  .module = bunny_module,
-  .fn = bunny_fn,
-  .compile = bunny_compile,
-  .run = bunny_run,
-  .free = bunny_free,
-  .debug = bunny_debug,
-  .call = bunny_call,
-  .error = bunny_error,
-  .nil = bunny_nil,
-  .num = bunny_num,
-  .string = bunny_string_val,
-  .array = bunny_array_val,
-  .object = bunny_object_val,
-  .push = bunny_array_push_val,
-  .set = bunny_object_set_val,
-  .get = bunny_object_get_val,
-  .global = bunny_global_val,
-  .module_obj = bunny_module_obj,
-  .start_time = &bunny_start_time
+  bunny_t module_obj(Module* m) {
+    return m->obj;
+  }
 };
 
 #endif

@@ -49,8 +49,8 @@ static inline size_t gc_ptr_hash(Obj* ptr) {
 
 static int fwd_init(GCForwardTable* fwd, size_t estimated) {
   size_t cap = gc_next_pow2(estimated < 64 ? 64 : estimated);
-  fwd->old_ptrs = malloc(cap * sizeof(Obj*));
-  fwd->new_ptrs = malloc(cap * sizeof(Obj*));
+  fwd->old_ptrs = (Obj**)malloc(cap * sizeof(Obj*));
+  fwd->new_ptrs = (Obj**)malloc(cap * sizeof(Obj*));
   if (!fwd->old_ptrs || !fwd->new_ptrs) {
     free(fwd->old_ptrs);
     free(fwd->new_ptrs);
@@ -66,8 +66,8 @@ static int fwd_init(GCForwardTable* fwd, size_t estimated) {
 static int fwd_grow(GCForwardTable* fwd) {
   size_t new_cap = fwd->capacity * 2;
   size_t new_mask = new_cap - 1;
-  Obj** new_old = malloc(new_cap * sizeof(Obj*));
-  Obj** new_new = malloc(new_cap * sizeof(Obj*));
+  Obj** new_old = (Obj**)malloc(new_cap * sizeof(Obj*));
+  Obj** new_new = (Obj**)malloc(new_cap * sizeof(Obj*));
   if (!new_old || !new_new) {
     free(new_old);
     free(new_new);
@@ -132,7 +132,7 @@ static void fwd_free(GCForwardTable* fwd) {
 }
 
 static int work_init(GCWorkQueue* work, size_t initial) {
-  work->items = malloc(initial * sizeof(Obj*));
+  work->items = (Obj**)malloc(initial * sizeof(Obj*));
   if (!work->items) return 0;
   work->count = 0;
   work->capacity = initial;
@@ -142,7 +142,7 @@ static int work_init(GCWorkQueue* work, size_t initial) {
 static inline int work_push(GCWorkQueue* work, Obj* obj) {
   if (work->count >= work->capacity) {
     size_t new_cap = work->capacity * 2;
-    Obj** new_items = malloc(new_cap * sizeof(Obj*));
+    Obj** new_items = (Obj**)malloc(new_cap * sizeof(Obj*));
     if (!new_items) return 0;
     memcpy(new_items, work->items, work->count * sizeof(Obj*));
     free(work->items);
@@ -212,7 +212,7 @@ static Obj* gc_copy_obj(GCContext* ctx, Obj* old) {
   if (existing) return existing;
   
   size_t size = gc_obj_size(old);
-  Obj* new_obj = malloc(size);
+  Obj* new_obj = (Obj*)malloc(size);
   if (!new_obj) return old;
   
   memcpy(new_obj, old, size);
@@ -245,7 +245,7 @@ static void gc_process_obj(GCContext* ctx, Obj* old) {
     ObjArray* new_arr = (ObjArray*)new_obj;
     
     if (old_arr->count > 0 && old_arr->items) {
-      new_arr->items = malloc(sizeof(bunny_t) * old_arr->cap);
+      new_arr->items = (bunny_t*)malloc(sizeof(bunny_t) * old_arr->cap);
       range(i, old_arr->count) {
         new_arr->items[i] = gc_update_val(ctx, old_arr->items[i]);
       }
@@ -269,7 +269,7 @@ static void gc_process_obj(GCContext* ctx, Obj* old) {
     ObjObject* new_o = (ObjObject*)new_obj;
     
     if (old_o->cap > 0 && old_o->entries) {
-      new_o->entries = malloc(sizeof(ObjEntry) * old_o->cap);
+      new_o->entries = (ObjEntry*)malloc(sizeof(ObjEntry) * old_o->cap);
       range(i, old_o->cap) {
         new_o->entries[i].hash = old_o->entries[i].hash;
         new_o->entries[i].key = gc_update_val(ctx, old_o->entries[i].key);
@@ -430,7 +430,7 @@ static inline ObjString* strtab_find(StringTable* t, const char* chars, size_t l
 
 static inline void strtab_grow(StringTable* t) {
   int new_cap = t->cap < 8 ? 8 : t->cap * 2;
-  ObjString** new_entries = calloc(new_cap, sizeof(ObjString*));
+  ObjString** new_entries = (ObjString**)calloc(new_cap, sizeof(ObjString*));
   
   for (int i = 0; i < t->cap; i++) {
     ObjString* entry = t->entries[i];
@@ -462,7 +462,7 @@ static inline ObjString* gc_string(VM* vm, const char* chars, size_t len) {
   
   gc_maybe_collect(vm);
   size_t size = sizeof(ObjString) + len + 1;
-  ObjString* str = gc_alloc_obj(&vm->gc, size, OBJ_STRING);
+  ObjString* str = (ObjString*)gc_alloc_obj(&vm->gc, size, OBJ_STRING);
   str->hash = hash;
   str->len = len;
   memcpy(str->data, chars, len);
@@ -477,14 +477,14 @@ static inline ObjArray* gc_array(VM* vm, int cap) {
   ObjArray* arr = GC_NEW(&vm->gc, ObjArray, OBJ_ARRAY);
   arr->count = 0;
   arr->cap = cap;
-  arr->items = cap > 0 ? malloc(sizeof(bunny_t) * cap) : NULL;
+  arr->items = cap > 0 ? (bunny_t*)malloc(sizeof(bunny_t) * cap) : NULL;
   return arr;
 }
 
 static inline void gc_array_push(ObjArray* arr, bunny_t val) {
   if (arr->count >= arr->cap) {
     arr->cap = arr->cap ? arr->cap * 2 : 8;
-    arr->items = realloc(arr->items, sizeof(bunny_t) * arr->cap);
+    arr->items = (bunny_t*)realloc(arr->items, sizeof(bunny_t) * arr->cap);
   }
   arr->items[arr->count++] = val;
 }
@@ -494,7 +494,7 @@ static inline ObjObject* gc_object(VM* vm, int cap) {
   ObjObject* obj = GC_NEW(&vm->gc, ObjObject, OBJ_OBJECT);
   obj->count = 0;
   obj->cap = cap > 0 ? cap : 8;
-  obj->entries = calloc(obj->cap, sizeof(ObjEntry));
+  obj->entries = (ObjEntry*)calloc(obj->cap, sizeof(ObjEntry));
   return obj;
 }
 
@@ -524,7 +524,7 @@ static inline void obj_grow(ObjObject* obj) {
   ObjEntry* old_entries = obj->entries;
   
   obj->cap = old_cap * 2;
-  obj->entries = calloc(obj->cap, sizeof(ObjEntry));
+  obj->entries = (ObjEntry*)calloc(obj->cap, sizeof(ObjEntry));
   
   for (int i = 0; i < old_cap; i++) {
     if (old_entries[i].hash == 0) continue;

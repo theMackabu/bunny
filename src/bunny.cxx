@@ -1,9 +1,9 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "std.h"
 #include "utils.h"
 #include "runtime.h"
+#include "builtin.h"
 
 static char *read_file(const char *filename, size_t *len) {
   FILE *fp = fopen(filename, "rb");
@@ -13,7 +13,7 @@ static char *read_file(const char *filename, size_t *len) {
   long size = ftell(fp);
   fseek(fp, 0, SEEK_SET);
   
-  char *buffer = malloc(size + 1);
+  char *buffer = (char*)malloc(size + 1);
   if (!buffer) {
     fclose(fp);
     return NULL;
@@ -27,7 +27,7 @@ static char *read_file(const char *filename, size_t *len) {
 }
 
 int main(int argc, char** argv) {
-  *Bunny.start_time = get_time_ms();
+  BunnyRuntime bunny;
   
   int debug = 0;
   const char* filepath = NULL;
@@ -42,28 +42,32 @@ int main(int argc, char** argv) {
   size_t len; char *source = read_file(filepath, &len);
   if (!source) return die("error: could not open '%s'", filepath);
   
-  Module* root = Bunny.init(source);
-  Bunny.global("this", Bunny.module_obj(root));
+  Module* root = bunny.init(source);
+  bunny.global("this", bunny.module_obj(root));
 
-  Module* std = Bunny.module(root, "Bunny");
-  Module* mem = Bunny.module(std, "mem");
+  Module* std = bunny.def(root, "Bunny");
+  Module* mem = bunny.module(std, "mem");
   
-  Bunny.fn(mem, "stress", fn_stress_gc);
-  Bunny.fn(mem, "info", fn_gc_info);
-  Bunny.fn(mem, "collect", fn_gc_collect);
+  bunny.fn(mem, "info", fn_gc_info);
+  bunny.fn(mem, "collect", fn_gc_collect);
 
-  Module* console = Bunny.module(root, "console");
-  Bunny.fn(console, "log", console_log);
+  Module* console = bunny.def(root, "console");
+  bunny.fn(console, "log", console_log);
+    
+  if (bunny.compile() == BunnyRuntime::ERR) { 
+    return EXIT_FAILURE; 
+  }
   
-  Bunny.global("console", Bunny.module_obj(console));
-  Bunny.global("Bunny", Bunny.module_obj(std));
-  
-  if (!Bunny.compile()) { Bunny.free(); return EXIT_FAILURE; }
-  if (debug) Bunny.debug();
-  
+  if (debug) bunny.debug();
   double vm_start = debug ? get_time_ms() : 0;
-  Bunny.run();
-  if (debug) printf("vm execution: %.3fms\n", get_time_ms() - vm_start);
+  
+  if (bunny.run() == BunnyRuntime::ERR) { 
+    return EXIT_FAILURE; 
+  }
+  
+  if (debug) {
+    printf("vm execution: %.3fms\n", get_time_ms() - vm_start);
+  }
 
-  Bunny.free(); return EXIT_SUCCESS;
+  return EXIT_SUCCESS;
 }

@@ -240,9 +240,10 @@ void run_vm(VM* vm) {
   op_extern: {
     cfunc* f = vm->cfuncs[vm->code[pc].operand & 0xFFFF];
     int argc = (int)(vm->code[pc].operand >> 16);
-    bunny_t args[argc];
+    bunny_t* args = new bunny_t[argc];
     for (int i = argc - 1; i >= 0; i--) args[i] = vm_pop(vm);
     vm_push(vm, f->call(vm, args, argc));
+    delete[] args;
     if (vm->error) goto op_halt;
     NEXT();
   }
@@ -298,7 +299,7 @@ void run_vm(VM* vm) {
     
     while (idx >= arr->cap) {
       arr->cap = arr->cap ? arr->cap * 2 : 8;
-      arr->items = realloc(arr->items, sizeof(bunny_t) * arr->cap);
+      arr->items = (bunny_t*)realloc(arr->items, sizeof(bunny_t) * arr->cap);
     }
     
     while (arr->count <= idx) {
@@ -374,11 +375,12 @@ void run_vm(VM* vm) {
       goto op_halt;
     }
     
-    bunny_t args[argc];
+    bunny_t* args = new bunny_t[argc];
     for (int i = argc - 1; i >= 0; i--) args[i] = vm_pop(vm);
     vm_pop(vm);
     
     vm_push(vm, fn->call(vm, args, argc));
+    delete[] args;
     if (vm->error) goto op_halt;
     NEXT();
   }

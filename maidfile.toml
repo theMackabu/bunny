@@ -3,7 +3,7 @@ script = "meson compile -C build"
 
 [tasks.setup]
 script = '''
-  bash -c 'CC="/opt/homebrew/opt/llvm/bin/clang" \
+  bash -c 'CXX="/opt/homebrew/opt/llvm/bin/clang++" \
   meson setup build --wipe'
 '''
 

@@ -39,7 +39,8 @@ static void ast_print(ASTNode* node, int indent) {
     [NODE_PROPERTY] = &&ast_property,
     [NODE_OBJECT] = &&ast_object,
     [NODE_PROPERTY_ASSIGN] = &&ast_prop_assign,
-    [NODE_METHOD_CALL] = &&ast_method_call
+    [NODE_METHOD_CALL] = &&ast_method_call,
+    [NODE_TEMPLATE_STRING] = &&ast_template_string
   };
 
   goto *dispatch[node->type];
@@ -197,6 +198,12 @@ static void ast_print(ASTNode* node, int indent) {
     printf("MethodCall\n");
     PRINT_CHILD(node->as.method_call.object);
     PRINT_CHILDREN(&node->as.method_call.args);
+    return;
+  }
+  
+  ast_template_string: {
+    printf("TemplateString\n");
+    PRINT_CHILDREN(&node->as.template_string.parts);
     return;
   }
 
