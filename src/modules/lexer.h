@@ -68,6 +68,21 @@ static const char* INTERN_LET = NULL;
 static const char* INTERN_CONST = NULL;
 static const char* INTERN_VOID = NULL;
 
+typedef enum {
+  PROP_UNKNOWN = 0,
+  PROP_LENGTH,
+  PROP_MAX
+} PropID;
+
+static const char* prop_interns[PROP_MAX] = {0};
+
+static inline PropID prop_id(const char* name) {
+  for (int i = 1; i < PROP_MAX; i++) {
+    if (prop_interns[i] == name) return (PropID)i;
+  }
+  return PROP_UNKNOWN;
+}
+
 static void intern_init(Arena* a) {
   if (INTERN_FN) return;
   
@@ -79,6 +94,8 @@ static void intern_init(Arena* a) {
   INTERN_LET = intern_string(a, "let", 3);
   INTERN_CONST = intern_string(a, "const", 5);
   INTERN_VOID = intern_string(a, "void", 4);
+  
+  prop_interns[PROP_LENGTH] = intern_string(a, "length", 6);
 }
 
 typedef enum {
@@ -103,7 +120,8 @@ typedef enum {
   // delimiters
   TOK_LPAREN = 40,
   TOK_RPAREN, TOK_LBRACE,
-  TOK_RBRACE, TOK_COMMA,
+  TOK_RBRACE, TOK_LBRACKET,
+  TOK_RBRACKET, TOK_COMMA,
   TOK_SEMICOLON, TOK_DOT,
   
   // binary operators
@@ -241,6 +259,8 @@ typedef struct {
   char* value;
   int num_value;
   TokenType type;
+  int line;
+  int col;
 } Token;
 
 static const uint8_t single_char_tok[128] = {
@@ -248,6 +268,8 @@ static const uint8_t single_char_tok[128] = {
   [')'] = TOK_RPAREN,
   ['{'] = TOK_LBRACE,
   ['}'] = TOK_RBRACE,
+  ['['] = TOK_LBRACKET,
+  [']'] = TOK_RBRACKET,
   [','] = TOK_COMMA,
   [';'] = TOK_SEMICOLON,
   ['.'] = TOK_DOT,
@@ -310,6 +332,8 @@ static void skip_whitespace(Lexer* lex) {
 static Token scan_token(Lexer* lex) {
   skip_whitespace(lex);
   Token tok = {0};
+  tok.line = lex->line;
+  tok.col = lex->col;
   
   if (lex->pos >= lex->len || !lex->src[lex->pos]) {
     tok.type = TOK_EOF;
@@ -455,13 +479,10 @@ static Token scan_token(Lexer* lex) {
     return tok;
   }
   
-  // Unknown character - set error
   char err_buf[64];
-  if (c >= 32 && c < 127) {
-    snprintf(err_buf, sizeof(err_buf), "unexpected character '%c' at line %d, col %d", c, lex->line, lex->col);
-  } else {
-    snprintf(err_buf, sizeof(err_buf), "unexpected character 0x%02x at line %d, col %d", c, lex->line, lex->col);
-  }
+  if (c >= 32 && c < 127) snprintf(err_buf, sizeof(err_buf), "unexpected character '%c' at line %d, col %d", c, lex->line, lex->col);
+  else snprintf(err_buf, sizeof(err_buf), "unexpected character 0x%02x at line %d, col %d", c, lex->line, lex->col);
+  
   lex->error = arena_strdup(lex->arena, err_buf);
   tok.type = TOK_ERR;
   lex->pos++;
@@ -512,8 +533,21 @@ char* parse_qualified_name(Lexer* lex) {
   lexer_advance(lex);
   
   while (lex->current.type == TOK_DOT) {
+    int saved_pos = lex->pos;
+    Token saved = lex->current;
+    uint8_t saved_consumed = lex->consumed;
+    
     lexer_advance(lex);
     if (lex->current.type != TOK_IDENT) break;
+    
+    const char* next = intern_string(lex->arena, lex->current.value, strlen(lex->current.value));
+    if (prop_id(next) != PROP_UNKNOWN) {
+      lex->pos = saved_pos;
+      lex->current = saved;
+      lex->consumed = saved_consumed;
+      break;
+    }
+    
     sb_append(&sb, ".");
     sb_append(&sb, lex->current.value);
     lexer_advance(lex);

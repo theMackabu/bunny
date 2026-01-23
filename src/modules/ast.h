@@ -8,6 +8,13 @@
 #include "utils.h"
 #include "vm/mem.h"
 
+typedef struct {
+  int line;
+  int col;
+} SrcLoc;
+
+#define NO_LOC ((SrcLoc){0, 0})
+
 typedef enum {
   NODE_PROGRAM,
   NODE_FUNC_DEF,
@@ -24,6 +31,10 @@ typedef enum {
   NODE_ASSIGN,
   NODE_COMPOUND_ASSIGN,
   NODE_INCDEC,
+  NODE_ARRAY,
+  NODE_INDEX,
+  NODE_INDEX_ASSIGN,
+  NODE_PROPERTY,
 } NodeType;
 
 typedef struct ASTNode ASTNode;
@@ -90,8 +101,29 @@ typedef struct {
   int is_prefix;
 } IncDecNode;
 
+typedef struct {
+  NodeList items;
+} ArrayNode;
+
+typedef struct {
+  ASTNode* object;
+  ASTNode* index;
+} IndexNode;
+
+typedef struct {
+  ASTNode* object;
+  ASTNode* index;
+  ASTNode* value;
+} IndexAssignNode;
+
+typedef struct {
+  ASTNode* object;
+  char* name;
+} PropertyNode;
+
 struct ASTNode {
   NodeType type;
+  SrcLoc loc;
   union {
     NodeList program;
     FuncDefNode func_def;
@@ -104,6 +136,10 @@ struct ASTNode {
     AssignNode assign;
     CompoundAssignNode compound_assign;
     IncDecNode incdec;
+    ArrayNode array;
+    IndexNode index;
+    IndexAssignNode index_assign;
+    PropertyNode property;
     int number;
     char* string;
     char* ident;
@@ -130,6 +166,15 @@ static inline ASTNode* ast_alloc(Arena* a, NodeType type) {
   ASTNode* node = ARENA_NEW(a, ASTNode);
   memset(node, 0, sizeof(ASTNode));
   node->type = type;
+  node->loc = NO_LOC;
+  return node;
+}
+
+static inline ASTNode* ast_alloc_loc(Arena* a, NodeType type, SrcLoc loc) {
+  ASTNode* node = ARENA_NEW(a, ASTNode);
+  memset(node, 0, sizeof(ASTNode));
+  node->type = type;
+  node->loc = loc;
   return node;
 }
 
@@ -160,6 +205,10 @@ static int ast_expr_stack_depth(ASTNode* node) {
     [NODE_ASSIGN] = &&depth_one,
     [NODE_COMPOUND_ASSIGN] = &&depth_one,
     [NODE_INCDEC] = &&depth_one,
+    [NODE_ARRAY] = &&depth_array,
+    [NODE_INDEX] = &&depth_index,
+    [NODE_INDEX_ASSIGN] = &&depth_index_assign,
+    [NODE_PROPERTY] = &&depth_property,
   };
 
   goto *dispatch[node->type];
@@ -181,6 +230,35 @@ static int ast_expr_stack_depth(ASTNode* node) {
       if (depth > max) max = depth;
     }
     return max > 1 ? max : 1;
+  }
+  
+  depth_array: {
+    int max = 0;
+    each(i, &node->as.array.items) {
+      int depth = ast_expr_stack_depth(node->as.array.items.items[i]) + i;
+      if (depth > max) max = depth;
+    }
+    return max > 1 ? max : 1;
+  }
+  
+  depth_index: {
+    int obj = ast_expr_stack_depth(node->as.index.object);
+    int idx = ast_expr_stack_depth(node->as.index.index);
+    return (obj > idx + 1) ? obj : idx + 1;
+  }
+  
+  depth_index_assign: {
+    int obj = ast_expr_stack_depth(node->as.index_assign.object);
+    int idx = ast_expr_stack_depth(node->as.index_assign.index);
+    int val = ast_expr_stack_depth(node->as.index_assign.value);
+    int max = obj;
+    if (idx + 1 > max) max = idx + 1;
+    if (val + 2 > max) max = val + 2;
+    return max;
+  }
+  
+  depth_property: {
+    return ast_expr_stack_depth(node->as.property.object);
   }
 
   depth_zero: {
@@ -208,6 +286,10 @@ static int ast_count_instructions(ASTNode* node) {
     [NODE_ASSIGN] = &&count_assign,
     [NODE_COMPOUND_ASSIGN] = &&count_compound_assign,
     [NODE_INCDEC] = &&count_incdec,
+    [NODE_ARRAY] = &&count_array,
+    [NODE_INDEX] = &&count_index,
+    [NODE_INDEX_ASSIGN] = &&count_index_assign,
+    [NODE_PROPERTY] = &&count_property,
   };
 
   goto *dispatch[node->type];
@@ -258,6 +340,29 @@ static int ast_count_instructions(ASTNode* node) {
   
   count_one: return 1;
   count_incdec: return 4;
+  
+  count_array: {
+    each(i, &node->as.array.items)
+      count += ast_count_instructions(node->as.array.items.items[i]);
+    return count + 1;
+  }
+  
+  count_index: {
+    count += ast_count_instructions(node->as.index.object);
+    count += ast_count_instructions(node->as.index.index);
+    return count + 1;
+  }
+  
+  count_index_assign: {
+    count += ast_count_instructions(node->as.index_assign.object);
+    count += ast_count_instructions(node->as.index_assign.index);
+    count += ast_count_instructions(node->as.index_assign.value);
+    return count + 1;
+  }
+  
+  count_property: {
+    return ast_count_instructions(node->as.property.object) + 1;
+  }
 }
 
 static int ast_max_stack_depth(ASTNode* node) {
@@ -280,6 +385,10 @@ static int ast_max_stack_depth(ASTNode* node) {
     [NODE_ASSIGN] = &&max_expr,
     [NODE_COMPOUND_ASSIGN] = &&max_compound_assign,
     [NODE_INCDEC] = &&max_incdec,
+    [NODE_ARRAY] = &&max_expr,
+    [NODE_INDEX] = &&max_expr,
+    [NODE_INDEX_ASSIGN] = &&max_index_assign,
+    [NODE_PROPERTY] = &&max_expr,
   };
 
   goto *dispatch[node->type];
@@ -333,6 +442,16 @@ static int ast_max_stack_depth(ASTNode* node) {
   
   max_incdec: {
     return 2;
+  }
+  
+  max_index_assign: {
+    int obj = ast_expr_stack_depth(node->as.index_assign.object);
+    int idx = ast_expr_stack_depth(node->as.index_assign.index);
+    int val = ast_expr_stack_depth(node->as.index_assign.value);
+    int m = obj;
+    if (idx + 1 > m) m = idx + 1;
+    if (val + 2 > m) m = val + 2;
+    return m > 3 ? m : 3;
   }
 }
 

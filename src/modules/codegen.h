@@ -2,8 +2,12 @@
 #define CODEGEN_H
 
 #include "ast.h"
-#include "../vm/ops.h"
+#include "lexer.h"
+#include "vm/ops.h"
 #include "utils.h"
+
+#define vm_error_at(vm, loc, fmt, ...) \
+  vm_error(vm, "[%d:%d] " fmt, (loc).line, (loc).col, ##__VA_ARGS__)
 
 #define STR_IMM_MAX 7
 
@@ -61,6 +65,7 @@ static void codegen_expr(VM* vm, ASTNode* node, Function* current_func, Locals* 
 
 static void codegen_expr(VM* vm, ASTNode* node, Function* current_func, Locals* locals) {
   if (!node) return;
+  emit_set_loc(node->loc.line, node->loc.col);
   
   static void* dispatch[] = {
     [NODE_NUMBER] = &&expr_number,
@@ -68,6 +73,9 @@ static void codegen_expr(VM* vm, ASTNode* node, Function* current_func, Locals* 
     [NODE_IDENT] = &&expr_ident,
     [NODE_BINARY] = &&expr_binary,
     [NODE_CALL] = &&expr_call,
+    [NODE_ARRAY] = &&expr_array,
+    [NODE_INDEX] = &&expr_index,
+    [NODE_PROPERTY] = &&expr_property,
     [NODE_PROGRAM] = &&done,
     [NODE_FUNC_DEF] = &&done,
     [NODE_RETURN] = &&done,
@@ -76,6 +84,7 @@ static void codegen_expr(VM* vm, ASTNode* node, Function* current_func, Locals* 
     [NODE_WHILE] = &&done,
     [NODE_VAR_DECL] = &&done,
     [NODE_ASSIGN] = &&done,
+    [NODE_INDEX_ASSIGN] = &&done,
   };
 
   goto *dispatch[node->type];
@@ -112,7 +121,7 @@ static void codegen_expr(VM* vm, ASTNode* node, Function* current_func, Locals* 
     } else {
       int param = find_param(current_func, node->as.ident);
       if (param < 0) {
-        vm_error(vm, "undefined variable '%s'", node->as.ident);
+        vm_error_at(vm, node->loc, "undefined variable '%s'", node->as.ident);
         goto done;
       }
       emit(vm, OP_LOAD, param);
@@ -146,11 +155,41 @@ static void codegen_expr(VM* vm, ASTNode* node, Function* current_func, Locals* 
     } else {
       int func_id = find_function(vm, node->as.call.name);
       if (func_id == -1) {
-        vm_error(vm, "unknown function '%s'", node->as.call.name);
+        vm_error_at(vm, node->loc, "unknown function '%s'", node->as.call.name);
       }
       emit(vm, OP_CALL, func_id);
     }
     goto done;
+  }
+  
+  expr_array: {
+    int count = node->as.array.items.count;
+    each(i, &node->as.array.items) {
+      codegen_expr(vm, node->as.array.items.items[i], current_func, locals);
+    }
+    emit(vm, OP_ARRAY, count);
+    goto done;
+  }
+  
+  expr_index: {
+    codegen_expr(vm, node->as.index.object, current_func, locals);
+    codegen_expr(vm, node->as.index.index, current_func, locals);
+    emit(vm, OP_INDEX, 0);
+    goto done;
+  }
+  
+  expr_property: {
+    codegen_expr(vm, node->as.property.object, current_func, locals);
+    
+    static void* prop_dispatch[] = {
+      [PROP_UNKNOWN] = &&prop_unknown,
+      [PROP_LENGTH] = &&prop_length,
+    };
+    
+    goto *prop_dispatch[prop_id(node->as.property.name)];
+    
+    prop_length: emit(vm, OP_LENGTH, 0); goto done;
+    prop_unknown: vm_error_at(vm, node->loc, "unknown property '%s'", node->as.property.name); goto done;
   }
 
   done:;
@@ -167,6 +206,7 @@ static void codegen_block(VM* vm, ASTNode* block, Function* current_func, Locals
 
 static void codegen_stmt(VM* vm, ASTNode* node, Function* current_func, Locals* locals) {
   if (!node) return;
+  emit_set_loc(node->loc.line, node->loc.col);
   
   static void* dispatch[] = {
     [NODE_RETURN] = &&stmt_return,
@@ -177,20 +217,24 @@ static void codegen_stmt(VM* vm, ASTNode* node, Function* current_func, Locals* 
     [NODE_ASSIGN] = &&stmt_assign,
     [NODE_COMPOUND_ASSIGN] = &&stmt_compound_assign,
     [NODE_INCDEC] = &&stmt_incdec,
+    [NODE_INDEX_ASSIGN] = &&stmt_index_assign,
     [NODE_PROGRAM] = &&stmt_done,
     [NODE_FUNC_DEF] = &&stmt_done,
     [NODE_NUMBER] = &&stmt_done,
     [NODE_STRING] = &&stmt_done,
     [NODE_IDENT] = &&stmt_done,
     [NODE_BINARY] = &&stmt_done,
-    [NODE_CALL] = &&stmt_done
+    [NODE_CALL] = &&stmt_done,
+    [NODE_ARRAY] = &&stmt_done,
+    [NODE_INDEX] = &&stmt_done,
+    [NODE_PROPERTY] = &&stmt_done
   };
 
   goto *dispatch[node->type];
 
   stmt_return: {
     if (!current_func) {
-      vm_error(vm, "'return' outside of function");
+      vm_error_at(vm, node->loc, "'return' outside of function");
       goto done;
     }
     codegen_expr(vm, node->as.ret.expr, current_func, locals);
@@ -249,7 +293,7 @@ static void codegen_stmt(VM* vm, ASTNode* node, Function* current_func, Locals* 
   stmt_assign: {
     int local = find_local(locals, node->as.assign.name);
     if (local >= 0 && is_local_const(locals, local)) {
-      vm_error(vm, "cannot reassign const variable '%s'", node->as.assign.name);
+      vm_error_at(vm, node->loc, "cannot reassign const variable '%s'", node->as.assign.name);
       goto done;
     }
     codegen_expr(vm, node->as.assign.value, current_func, locals);
@@ -264,7 +308,7 @@ static void codegen_stmt(VM* vm, ASTNode* node, Function* current_func, Locals* 
     char* name = node->as.compound_assign.name;
     int local = find_local(locals, name);
     if (local >= 0 && is_local_const(locals, local)) {
-      vm_error(vm, "cannot reassign const variable '%s'", name);
+      vm_error_at(vm, node->loc, "cannot reassign const variable '%s'", name);
       goto done;
     }
     
@@ -276,7 +320,7 @@ static void codegen_stmt(VM* vm, ASTNode* node, Function* current_func, Locals* 
     } else {
       int param = find_param(current_func, name);
       if (param < 0) {
-        vm_error(vm, "undefined variable '%s'", name);
+        vm_error_at(vm, node->loc, "undefined variable '%s'", name);
         goto done;
       }
       slot = param;
@@ -300,7 +344,7 @@ static void codegen_stmt(VM* vm, ASTNode* node, Function* current_func, Locals* 
     char* name = node->as.incdec.name;
     int local = find_local(locals, name);
     if (local >= 0 && is_local_const(locals, local)) {
-      vm_error(vm, "cannot reassign const variable '%s'", name);
+      vm_error_at(vm, node->loc, "cannot reassign const variable '%s'", name);
       goto done;
     }
     
@@ -312,7 +356,7 @@ static void codegen_stmt(VM* vm, ASTNode* node, Function* current_func, Locals* 
     } else {
       int param = find_param(current_func, name);
       if (param < 0) {
-        vm_error(vm, "undefined variable '%s'", name);
+        vm_error_at(vm, node->loc, "undefined variable '%s'", name);
         goto done;
       }
       slot = param;
@@ -322,6 +366,14 @@ static void codegen_stmt(VM* vm, ASTNode* node, Function* current_func, Locals* 
     emit(vm, OP_CONST, 1);
     emit(vm, node->as.incdec.op == '+' ? OP_ADD : OP_SUB, 0);
     emit(vm, OP_STORE, slot);
+    goto done;
+  }
+  
+  stmt_index_assign: {
+    codegen_expr(vm, node->as.index_assign.object, current_func, locals);
+    codegen_expr(vm, node->as.index_assign.index, current_func, locals);
+    codegen_expr(vm, node->as.index_assign.value, current_func, locals);
+    emit(vm, OP_INDEX_SET, 0);
     goto done;
   }
 

@@ -31,7 +31,11 @@ static void ast_print(ASTNode* node, int indent) {
     [NODE_VAR_DECL] = &&ast_var_decl,
     [NODE_ASSIGN] = &&ast_assign,
     [NODE_COMPOUND_ASSIGN] = &&ast_compound_assign,
-    [NODE_INCDEC] = &&ast_incdec
+    [NODE_INCDEC] = &&ast_incdec,
+    [NODE_ARRAY] = &&ast_array,
+    [NODE_INDEX] = &&ast_index,
+    [NODE_INDEX_ASSIGN] = &&ast_index_assign,
+    [NODE_PROPERTY] = &&ast_property
   };
 
   goto *dispatch[node->type];
@@ -133,6 +137,33 @@ static void ast_print(ASTNode* node, int indent) {
     return;
   }
 
+  ast_array: {
+    printf("Array\n");
+    PRINT_CHILDREN(&node->as.array.items);
+    return;
+  }
+
+  ast_index: {
+    printf("Index\n");
+    PRINT_CHILD(node->as.index.object);
+    PRINT_CHILD(node->as.index.index);
+    return;
+  }
+
+  ast_index_assign: {
+    printf("IndexAssign\n");
+    PRINT_CHILD(node->as.index_assign.object);
+    PRINT_CHILD(node->as.index_assign.index);
+    PRINT_CHILD(node->as.index_assign.value);
+    return;
+  }
+
+  ast_property: {
+    printf("Property: .%s\n", node->as.property.name);
+    PRINT_CHILD(node->as.property.object);
+    return;
+  }
+
   #undef PRINT_CHILD
   #undef PRINT_CHILDREN
 }
@@ -159,6 +190,10 @@ static void print_bytecode(VM* vm) {
     [OP_CALL] = "CALL",
     [OP_RETURN] = "RETURN",
     [OP_EXTERN] = "EXTERN",
+    [OP_ARRAY] = "ARRAY",
+    [OP_INDEX] = "INDEX",
+    [OP_INDEX_SET] = "INDEX_SET",
+    [OP_LENGTH] = "LENGTH",
     [OP_HALT] = "HALT"
   };
   

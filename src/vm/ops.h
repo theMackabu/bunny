@@ -6,7 +6,7 @@
 
 #include "types.h"
 #include "gc.h"
-#include "../modules/utils.h"
+#include "utils.h"
 
 VM* vm_create(int code_cap, int stack_cap, Arena* parse_arena) {
   VM* vm = malloc(sizeof(VM));
@@ -83,9 +83,17 @@ void vm_fn(VM* vm, Module* m, const char* name, cfunc_fn fn) {
   vm->cfuncs[vm->cfunc_count++] = f;
 }
 
+static InstrLoc current_emit_loc = {0, 0};
+
+static inline void emit_set_loc(int line, int col) {
+  current_emit_loc.line = line;
+  current_emit_loc.col = col;
+}
+
 static inline void emit(VM* vm, Opcode op, int64_t operand) {
   vm->code[vm->code_size].op = op;
   vm->code[vm->code_size].operand = operand;
+  vm->code[vm->code_size].loc = current_emit_loc;
   vm->code_size++;
 }
 

@@ -5,6 +5,14 @@
 #include "stack.h"
 #include "gc.h"
 
+#define rt_error(vm, pc, fmt, ...) do { \
+  InstrLoc loc = (vm)->code[pc].loc; \
+  if (loc.line > 0) \
+    vm_error(vm, "[%d:%d] " fmt, loc.line, loc.col, ##__VA_ARGS__); \
+  else \
+    vm_error(vm, fmt, ##__VA_ARGS__); \
+} while(0)
+
 void run_vm(VM* vm) {
   int pc = vm->entry_point;
   int fp = 0;
@@ -31,6 +39,10 @@ void run_vm(VM* vm) {
     [OP_CALL] = &&op_call,
     [OP_RETURN] = &&op_return,
     [OP_EXTERN] = &&op_extern,
+    [OP_ARRAY] = &&op_array,
+    [OP_INDEX] = &&op_index,
+    [OP_INDEX_SET] = &&op_index_set,
+    [OP_LENGTH] = &&op_length,
     [OP_HALT] = &&op_halt
   };
   
@@ -115,7 +127,12 @@ void run_vm(VM* vm) {
   op_div: {
     bunny_t b = vm_pop(vm);
     bunny_t a = vm_pop(vm);
-    vm_push(vm, bunny_num(bunny_as_num(a) / bunny_as_num(b)));
+    double divisor = bunny_as_num(b);
+    if (divisor == 0) {
+      rt_error(vm, pc, "division by zero");
+      goto op_halt;
+    }
+    vm_push(vm, bunny_num(bunny_as_num(a) / divisor));
     NEXT();
   }
   
@@ -201,6 +218,84 @@ void run_vm(VM* vm) {
     for (int i = argc - 1; i >= 0; i--) args[i] = vm_pop(vm);
     vm_push(vm, f->call(vm, args, argc));
     if (vm->error) goto op_halt;
+    NEXT();
+  }
+  
+  op_array: {
+    int count = (int)vm->code[pc].operand;
+    ObjArray* arr = gc_array(vm, count);
+    for (int i = count - 1; i >= 0; i--) {
+      arr->items[i] = vm_pop(vm);
+    }
+    arr->count = count;
+    vm_push(vm, bunny_arr(arr));
+    NEXT();
+  }
+  
+  op_index: {
+    bunny_t idx_val = vm_pop(vm);
+    bunny_t arr_val = vm_pop(vm);
+    
+    if (!bunny_is_arr(arr_val)) {
+      rt_error(vm, pc, "cannot index non-array");
+      goto op_halt;
+    }
+    
+    ObjArray* arr = bunny_as_arr(arr_val);
+    int idx = bunny_as_int(idx_val);
+    
+    if (idx < 0 || idx >= arr->count) {
+      vm_push(vm, bunny_nil());
+    } else {
+      vm_push(vm, arr->items[idx]);
+    }
+    NEXT();
+  }
+  
+  op_index_set: {
+    bunny_t val = vm_pop(vm);
+    bunny_t idx_val = vm_pop(vm);
+    bunny_t arr_val = vm_pop(vm);
+    
+    if (!bunny_is_arr(arr_val)) {
+      rt_error(vm, pc, "cannot index non-array");
+      goto op_halt;
+    }
+    
+    ObjArray* arr = bunny_as_arr(arr_val);
+    int idx = bunny_as_int(idx_val);
+    
+    if (idx < 0) {
+      rt_error(vm, pc, "negative array index");
+      goto op_halt;
+    }
+    
+    while (idx >= arr->cap) {
+      arr->cap = arr->cap ? arr->cap * 2 : 8;
+      arr->items = realloc(arr->items, sizeof(bunny_t) * arr->cap);
+    }
+    
+    while (arr->count <= idx) {
+      arr->items[arr->count++] = bunny_nil();
+    }
+    
+    arr->items[idx] = val;
+    NEXT();
+  }
+  
+  op_length: {
+    bunny_t val = vm_pop(vm);
+    uint8_t t = vtype(val);
+    
+    if (t == T_ARR) {
+      ObjArray* arr = bunny_as_arr(val);
+      vm_push(vm, bunny_num(arr ? arr->count : 0));
+    } else if (t == T_STR) {
+      ObjString* str = bunny_as_str(val);
+      vm_push(vm, bunny_num(str ? (double)str->len : 0));
+    } else {
+      vm_push(vm, bunny_num(0));
+    }
     NEXT();
   }
   

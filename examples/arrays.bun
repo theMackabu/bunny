@@ -1,0 +1,15 @@
+let arr = [10, 20, 30, 40, 50];
+let i = 0;
+
+while (i < arr.length) {
+  std.io.println(arr[i]); i++;
+}
+
+arr[2] = 99;
+std.io.println(arr);
+
+let msg = "hello";
+std.io.println(msg.length);
+
+let nested = [[1, 2], [3, 4]];
+std.io.println(nested[0][1]);

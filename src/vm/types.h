@@ -26,6 +26,10 @@ typedef enum {
   OP_CALL,
   OP_RETURN,
   OP_EXTERN,
+  OP_ARRAY,
+  OP_INDEX,
+  OP_INDEX_SET,
+  OP_LENGTH,
   OP_HALT
 } Opcode;
 
@@ -104,8 +108,14 @@ typedef enum {
 typedef uint64_t bunny_t;
 
 typedef struct {
+  int line;
+  int col;
+} InstrLoc;
+
+typedef struct {
   Opcode op;
   int64_t operand;
+  InstrLoc loc;
 } Instruction;
 
 typedef struct {
