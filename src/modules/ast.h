@@ -22,6 +22,8 @@ typedef enum {
   NODE_WHILE,
   NODE_VAR_DECL,
   NODE_ASSIGN,
+  NODE_COMPOUND_ASSIGN,
+  NODE_INCDEC,
 } NodeType;
 
 typedef struct ASTNode ASTNode;
@@ -76,6 +78,18 @@ typedef struct {
   ASTNode* value;
 } AssignNode;
 
+typedef struct {
+  char* name;
+  ASTNode* value;
+  char op;
+} CompoundAssignNode;
+
+typedef struct {
+  char* name;
+  char op;
+  int is_prefix;
+} IncDecNode;
+
 struct ASTNode {
   NodeType type;
   union {
@@ -88,6 +102,8 @@ struct ASTNode {
     WhileNode while_stmt;
     VarDeclNode var_decl;
     AssignNode assign;
+    CompoundAssignNode compound_assign;
+    IncDecNode incdec;
     int number;
     char* string;
     char* ident;
@@ -142,6 +158,8 @@ static int ast_expr_stack_depth(ASTNode* node) {
     [NODE_WHILE] = &&depth_zero,
     [NODE_VAR_DECL] = &&depth_zero,
     [NODE_ASSIGN] = &&depth_one,
+    [NODE_COMPOUND_ASSIGN] = &&depth_one,
+    [NODE_INCDEC] = &&depth_one,
   };
 
   goto *dispatch[node->type];
@@ -188,6 +206,8 @@ static int ast_count_instructions(ASTNode* node) {
     [NODE_WHILE] = &&count_while,
     [NODE_VAR_DECL] = &&count_var_decl,
     [NODE_ASSIGN] = &&count_assign,
+    [NODE_COMPOUND_ASSIGN] = &&count_compound_assign,
+    [NODE_INCDEC] = &&count_incdec,
   };
 
   goto *dispatch[node->type];
@@ -197,23 +217,7 @@ static int ast_count_instructions(ASTNode* node) {
       count += ast_count_instructions(node->as.program.items[i]);
     return count + 1;
   }
-
-  count_func_def: {
-    return ast_count_instructions(node->as.func_def.body);
-  }
-
-  count_return: {
-    return ast_count_instructions(node->as.ret.expr) + 1;
-  }
-
-  count_expr_stmt: {
-    return ast_count_instructions(node->as.expr_stmt);
-  }
-
-  count_one: {
-    return 1;
-  }
-
+  
   count_binary: {
     count += ast_count_instructions(node->as.binary.left);
     count += ast_count_instructions(node->as.binary.right);
@@ -246,9 +250,14 @@ static int ast_count_instructions(ASTNode* node) {
     return count + 1;
   }
   
-  count_assign: {
-    return ast_count_instructions(node->as.assign.value) + 1;
-  }
+  count_assign: return ast_count_instructions(node->as.assign.value) + 1;
+  count_func_def: return ast_count_instructions(node->as.func_def.body);
+  count_return: return ast_count_instructions(node->as.ret.expr) + 1;
+  count_expr_stmt: return ast_count_instructions(node->as.expr_stmt);
+  count_compound_assign: return ast_count_instructions(node->as.compound_assign.value) + 3;
+  
+  count_one: return 1;
+  count_incdec: return 4;
 }
 
 static int ast_max_stack_depth(ASTNode* node) {
@@ -269,6 +278,8 @@ static int ast_max_stack_depth(ASTNode* node) {
     [NODE_WHILE] = &&max_while,
     [NODE_VAR_DECL] = &&max_var_decl,
     [NODE_ASSIGN] = &&max_expr,
+    [NODE_COMPOUND_ASSIGN] = &&max_compound_assign,
+    [NODE_INCDEC] = &&max_incdec,
   };
 
   goto *dispatch[node->type];
@@ -313,6 +324,15 @@ static int ast_max_stack_depth(ASTNode* node) {
   
   max_var_decl: {
     return node->as.var_decl.init ? ast_expr_stack_depth(node->as.var_decl.init) : 0;
+  }
+  
+  max_compound_assign: {
+    int expr = node->as.compound_assign.value ? ast_expr_stack_depth(node->as.compound_assign.value) : 0;
+    return expr > 2 ? expr : 2;
+  }
+  
+  max_incdec: {
+    return 2;
   }
 }
 

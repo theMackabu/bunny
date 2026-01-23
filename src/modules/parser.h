@@ -60,18 +60,27 @@ static ASTNode* parse_primary_ast(Lexer* lex) {
   }
 }
 
-static int is_comparison_op(TokenType t) {
-  return t == TOK_EQEQ || t == TOK_LT || t == TOK_GT || t == TOK_LTEQ || t == TOK_GTEQ;
+static char compound_op_char(TokenType t) {
+  switch (t) {
+    case TOK_PLUSEQ:  return '+';
+    case TOK_MINUSEQ: return '-';
+    case TOK_STAREQ:  return '*';
+    case TOK_SLASHEQ: return '/';
+    default: return 0;
+  }
 }
 
 static char op_char(TokenType t) {
   switch (t) {
-    case TOK_PLUS: return '+';
-    case TOK_EQEQ: return '=';
-    case TOK_LT:   return '<';
-    case TOK_GT:   return '>';
-    case TOK_LTEQ: return 'l';
-    case TOK_GTEQ: return 'g';
+    case TOK_PLUS:  return '+';
+    case TOK_MINUS: return '-';
+    case TOK_STAR:  return '*';
+    case TOK_SLASH: return '/';
+    case TOK_EQEQ:  return '=';
+    case TOK_LT:    return '<';
+    case TOK_GT:    return '>';
+    case TOK_LTEQ:  return 'l';
+    case TOK_GTEQ:  return 'g';
     default: return 0;
   }
 }
@@ -79,7 +88,7 @@ static char op_char(TokenType t) {
 static ASTNode* parse_expr_ast(Lexer* lex) {
   ASTNode* left = parse_primary_ast(lex);
   
-  while (lex->current.type == TOK_PLUS || is_comparison_op(lex->current.type)) {
+  while (IS_BINARY_OP(lex->current.type) || IS_COMPARISON_OP(lex->current.type)) {
     TokenType op = lex->current.type;
     lexer_advance(lex);
     ASTNode* binary = ast_alloc(lex->arena, NODE_BINARY);
@@ -205,6 +214,27 @@ static ASTNode* parse_stmt_ast(Lexer* lex) {
       return node;
     }
     
+    if (IS_COMPOUND_ASSIGN(lex->current.type)) {
+      TokenType op = lex->current.type;
+      lexer_advance(lex);
+      ASTNode* node = ast_alloc(lex->arena, NODE_COMPOUND_ASSIGN);
+      node->as.compound_assign.name = name;
+      node->as.compound_assign.op = compound_op_char(op);
+      node->as.compound_assign.value = parse_expr_ast(lex);
+      skip(lex, TOK_SEMICOLON);
+      return node;
+    }
+    
+    if (lex->current.type == TOK_PLUSPLUS || lex->current.type == TOK_MINUSMINUS) {
+      ASTNode* node = ast_alloc(lex->arena, NODE_INCDEC);
+      node->as.incdec.name = name;
+      node->as.incdec.op = lex->current.type == TOK_PLUSPLUS ? '+' : '-';
+      node->as.incdec.is_prefix = 0;
+      lexer_advance(lex);
+      skip(lex, TOK_SEMICOLON);
+      return node;
+    }
+    
     ASTNode* ident = ast_alloc(lex->arena, NODE_IDENT);
     ident->as.ident = name;
     
@@ -238,9 +268,10 @@ static ASTNode* parse_block_ast(Lexer* lex) {
   ASTNode* block = ast_alloc(lex->arena, NODE_PROGRAM);
   node_list_init(lex->arena, &block->as.program);
   
-  while (lex->current.type != TOK_RBRACE && lex->current.type != TOK_EOF) {
+  while (lex->current.type != TOK_RBRACE && lex->current.type != TOK_EOF && lex->current.type != TOK_ERR) {
     ASTNode* stmt = parse_stmt_ast(lex);
     if (stmt) node_list_push(lex->arena, &block->as.program, stmt);
+    else break;
   }
   
   return block;
@@ -284,11 +315,12 @@ ASTNode* parse_program_ast(Lexer* lex) {
   ASTNode* program = ast_alloc(lex->arena, NODE_PROGRAM);
   node_list_init(lex->arena, &program->as.program);
   
-  while (lex->current.type != TOK_EOF) {
+  while (lex->current.type != TOK_EOF && lex->current.type != TOK_ERR) {
     ASTNode* node = lex->current.type == TOK_FN
       ? parse_func_ast(lex)
       : parse_stmt_ast(lex);
     if (node) node_list_push(lex->arena, &program->as.program, node);
+    else break;
   }
   
   return program;

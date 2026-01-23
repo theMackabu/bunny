@@ -18,6 +18,9 @@ void run_vm(VM* vm) {
     [OP_STORE] = &&op_store,
     [OP_RESERVE] = &&op_reserve,
     [OP_ADD] = &&op_add,
+    [OP_SUB] = &&op_sub,
+    [OP_MUL] = &&op_mul,
+    [OP_DIV] = &&op_div,
     [OP_EQ] = &&op_eq,
     [OP_LT] = &&op_lt,
     [OP_GT] = &&op_gt,
@@ -92,6 +95,27 @@ void run_vm(VM* vm) {
     bunny_t b = vm_pop(vm);
     bunny_t a = vm_pop(vm);
     vm_push(vm, bunny_num(bunny_as_num(a) + bunny_as_num(b)));
+    NEXT();
+  }
+  
+  op_sub: {
+    bunny_t b = vm_pop(vm);
+    bunny_t a = vm_pop(vm);
+    vm_push(vm, bunny_num(bunny_as_num(a) - bunny_as_num(b)));
+    NEXT();
+  }
+  
+  op_mul: {
+    bunny_t b = vm_pop(vm);
+    bunny_t a = vm_pop(vm);
+    vm_push(vm, bunny_num(bunny_as_num(a) * bunny_as_num(b)));
+    NEXT();
+  }
+  
+  op_div: {
+    bunny_t b = vm_pop(vm);
+    bunny_t a = vm_pop(vm);
+    vm_push(vm, bunny_num(bunny_as_num(a) / bunny_as_num(b)));
     NEXT();
   }
   

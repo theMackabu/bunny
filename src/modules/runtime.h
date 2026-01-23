@@ -49,6 +49,9 @@ static inline Module* bunny_root(void) {
 }
 
 static inline int bunny_compile(void) {
+  if (rt->lex->error) {
+    fprintf(stderr, "syntax error: %s\n", rt->lex->error); return 0;
+  }
   codegen_program(rt->vm, rt->ast);
   if (rt->vm->error) {
     fprintf(stderr, "compile error: %s\n", rt->vm->error); return 0;

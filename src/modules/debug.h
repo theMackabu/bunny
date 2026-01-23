@@ -29,7 +29,9 @@ static void ast_print(ASTNode* node, int indent) {
     [NODE_IF] = &&ast_if,
     [NODE_WHILE] = &&ast_while,
     [NODE_VAR_DECL] = &&ast_var_decl,
-    [NODE_ASSIGN] = &&ast_assign
+    [NODE_ASSIGN] = &&ast_assign,
+    [NODE_COMPOUND_ASSIGN] = &&ast_compound_assign,
+    [NODE_INCDEC] = &&ast_incdec
   };
 
   goto *dispatch[node->type];
@@ -120,6 +122,17 @@ static void ast_print(ASTNode* node, int indent) {
     return;
   }
 
+  ast_compound_assign: {
+    printf("CompoundAssign: %s %c=\n", node->as.compound_assign.name, node->as.compound_assign.op);
+    PRINT_CHILD(node->as.compound_assign.value);
+    return;
+  }
+
+  ast_incdec: {
+    printf("IncDec: %s%s\n", node->as.incdec.name, node->as.incdec.op == '+' ? "++" : "--");
+    return;
+  }
+
   #undef PRINT_CHILD
   #undef PRINT_CHILDREN
 }
@@ -133,6 +146,9 @@ static void print_bytecode(VM* vm) {
     [OP_STORE] = "STORE",
     [OP_RESERVE] = "RESERVE",
     [OP_ADD] = "ADD",
+    [OP_SUB] = "SUB",
+    [OP_MUL] = "MUL",
+    [OP_DIV] = "DIV",
     [OP_EQ] = "EQ",
     [OP_LT] = "LT",
     [OP_GT] = "GT",

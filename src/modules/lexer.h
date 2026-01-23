@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <stdio.h>
 
 #include "vm/mem.h"
 
@@ -105,15 +106,37 @@ typedef enum {
   TOK_RBRACE, TOK_COMMA,
   TOK_SEMICOLON, TOK_DOT,
   
-  // operators
+  // binary operators
   TOK_PLUS = 50,
-  TOK_EQ,
+  TOK_MINUS,
+  TOK_STAR,
+  TOK_SLASH,
+  
+  // comparison operators
   TOK_EQEQ,
   TOK_LT,
   TOK_GT,
   TOK_LTEQ,
   TOK_GTEQ,
+  
+  // compound assignments
+  TOK_PLUSEQ,
+  TOK_MINUSEQ,
+  TOK_STAREQ,
+  TOK_SLASHEQ,
+  
+  // increment/decrement
+  TOK_PLUSPLUS,
+  TOK_MINUSMINUS,
+  
+  // assignment
+  TOK_EQ,
 } TokenType;
+
+#define IS_BINARY_OP(t)      ((t) >= TOK_PLUS && (t) <= TOK_SLASH)
+#define IS_COMPARISON_OP(t)  ((t) >= TOK_EQEQ && (t) <= TOK_GTEQ)
+#define IS_COMPOUND_ASSIGN(t) ((t) >= TOK_PLUSEQ && (t) <= TOK_SLASHEQ)
+#define IS_INCDEC(t)         ((t) >= TOK_PLUSPLUS && (t) <= TOK_MINUSMINUS)
 
 #define K(s, t) if (len == sizeof(s)-1 && memcmp(str, s, sizeof(s)-1) == 0) return t
 
@@ -228,7 +251,6 @@ static const uint8_t single_char_tok[128] = {
   [','] = TOK_COMMA,
   [';'] = TOK_SEMICOLON,
   ['.'] = TOK_DOT,
-  ['+'] = TOK_PLUS,
 };
 
 typedef struct {
@@ -236,8 +258,11 @@ typedef struct {
   Arena* arena;
   int pos;
   int len;
+  int line;
+  int col;
   uint8_t consumed;
   Token current;
+  const char* error;
 } Lexer;
 
 typedef struct {
@@ -268,7 +293,18 @@ static void sb_append(StringBuilder* sb, const char* str) {
 }
 
 static void skip_whitespace(Lexer* lex) {
-  lex->pos = skiptonext(lex->src, lex->len, lex->pos, NULL);
+  int old_pos = lex->pos;
+  int had_newline = 0;
+  lex->pos = skiptonext(lex->src, lex->len, lex->pos, &had_newline);
+  
+  for (int i = old_pos; i < lex->pos; i++) {
+    if (lex->src[i] == '\n') {
+      lex->line++;
+      lex->col = 1;
+    } else {
+      lex->col++;
+    }
+  }
 }
 
 static Token scan_token(Lexer* lex) {
@@ -336,6 +372,56 @@ static Token scan_token(Lexer* lex) {
     return tok;
   }
   
+  if (c == '+') {
+    lex->pos++;
+    if (lex->pos < lex->len && lex->src[lex->pos] == '+') {
+      lex->pos++;
+      tok.type = TOK_PLUSPLUS;
+    } else if (lex->pos < lex->len && lex->src[lex->pos] == '=') {
+      lex->pos++;
+      tok.type = TOK_PLUSEQ;
+    } else {
+      tok.type = TOK_PLUS;
+    }
+    return tok;
+  }
+  
+  if (c == '-') {
+    lex->pos++;
+    if (lex->pos < lex->len && lex->src[lex->pos] == '-') {
+      lex->pos++;
+      tok.type = TOK_MINUSMINUS;
+    } else if (lex->pos < lex->len && lex->src[lex->pos] == '=') {
+      lex->pos++;
+      tok.type = TOK_MINUSEQ;
+    } else {
+      tok.type = TOK_MINUS;
+    }
+    return tok;
+  }
+  
+  if (c == '*') {
+    lex->pos++;
+    if (lex->pos < lex->len && lex->src[lex->pos] == '=') {
+      lex->pos++;
+      tok.type = TOK_STAREQ;
+    } else {
+      tok.type = TOK_STAR;
+    }
+    return tok;
+  }
+  
+  if (c == '/') {
+    lex->pos++;
+    if (lex->pos < lex->len && lex->src[lex->pos] == '=') {
+      lex->pos++;
+      tok.type = TOK_SLASHEQ;
+    } else {
+      tok.type = TOK_SLASH;
+    }
+    return tok;
+  }
+  
   if (c == '=') {
     lex->pos++;
     if (lex->pos < lex->len && lex->src[lex->pos] == '=') {
@@ -369,6 +455,14 @@ static Token scan_token(Lexer* lex) {
     return tok;
   }
   
+  // Unknown character - set error
+  char err_buf[64];
+  if (c >= 32 && c < 127) {
+    snprintf(err_buf, sizeof(err_buf), "unexpected character '%c' at line %d, col %d", c, lex->line, lex->col);
+  } else {
+    snprintf(err_buf, sizeof(err_buf), "unexpected character 0x%02x at line %d, col %d", c, lex->line, lex->col);
+  }
+  lex->error = arena_strdup(lex->arena, err_buf);
   tok.type = TOK_ERR;
   lex->pos++;
   
@@ -436,7 +530,10 @@ Lexer* lexer_create(Arena* a, const char* src) {
   lex->arena = a;
   lex->pos = 0;
   lex->len = (int)strlen(src);
+  lex->line = 1;
+  lex->col = 1;
   lex->consumed = 1;
+  lex->error = NULL;
   lex->current = next_token(lex);
   return lex;
 }

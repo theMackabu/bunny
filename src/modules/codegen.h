@@ -125,6 +125,9 @@ static void codegen_expr(VM* vm, ASTNode* node, Function* current_func, Locals* 
     codegen_expr(vm, node->as.binary.right, current_func, locals);
     switch (node->as.binary.op) {
       case '+': emit(vm, OP_ADD, 0); break;
+      case '-': emit(vm, OP_SUB, 0); break;
+      case '*': emit(vm, OP_MUL, 0); break;
+      case '/': emit(vm, OP_DIV, 0); break;
       case '=': emit(vm, OP_EQ, 0); break;
       case '<': emit(vm, OP_LT, 0); break;
       case '>': emit(vm, OP_GT, 0); break;
@@ -172,6 +175,8 @@ static void codegen_stmt(VM* vm, ASTNode* node, Function* current_func, Locals* 
     [NODE_WHILE] = &&stmt_while,
     [NODE_VAR_DECL] = &&stmt_var_decl,
     [NODE_ASSIGN] = &&stmt_assign,
+    [NODE_COMPOUND_ASSIGN] = &&stmt_compound_assign,
+    [NODE_INCDEC] = &&stmt_incdec,
     [NODE_PROGRAM] = &&stmt_done,
     [NODE_FUNC_DEF] = &&stmt_done,
     [NODE_NUMBER] = &&stmt_done,
@@ -252,6 +257,71 @@ static void codegen_stmt(VM* vm, ASTNode* node, Function* current_func, Locals* 
       int param_offset = current_func ? current_func->params : 0;
       emit(vm, OP_STORE, param_offset + local);
     }
+    goto done;
+  }
+  
+  stmt_compound_assign: {
+    char* name = node->as.compound_assign.name;
+    int local = find_local(locals, name);
+    if (local >= 0 && is_local_const(locals, local)) {
+      vm_error(vm, "cannot reassign const variable '%s'", name);
+      goto done;
+    }
+    
+    int param_offset = current_func ? current_func->params : 0;
+    int slot = -1;
+    
+    if (local >= 0) {
+      slot = param_offset + local;
+    } else {
+      int param = find_param(current_func, name);
+      if (param < 0) {
+        vm_error(vm, "undefined variable '%s'", name);
+        goto done;
+      }
+      slot = param;
+    }
+    
+    emit(vm, OP_LOAD, slot);
+    codegen_expr(vm, node->as.compound_assign.value, current_func, locals);
+    
+    switch (node->as.compound_assign.op) {
+      case '+': emit(vm, OP_ADD, 0); break;
+      case '-': emit(vm, OP_SUB, 0); break;
+      case '*': emit(vm, OP_MUL, 0); break;
+      case '/': emit(vm, OP_DIV, 0); break;
+    }
+    
+    emit(vm, OP_STORE, slot);
+    goto done;
+  }
+  
+  stmt_incdec: {
+    char* name = node->as.incdec.name;
+    int local = find_local(locals, name);
+    if (local >= 0 && is_local_const(locals, local)) {
+      vm_error(vm, "cannot reassign const variable '%s'", name);
+      goto done;
+    }
+    
+    int param_offset = current_func ? current_func->params : 0;
+    int slot = -1;
+    
+    if (local >= 0) {
+      slot = param_offset + local;
+    } else {
+      int param = find_param(current_func, name);
+      if (param < 0) {
+        vm_error(vm, "undefined variable '%s'", name);
+        goto done;
+      }
+      slot = param;
+    }
+    
+    emit(vm, OP_LOAD, slot);
+    emit(vm, OP_CONST, 1);
+    emit(vm, node->as.incdec.op == '+' ? OP_ADD : OP_SUB, 0);
+    emit(vm, OP_STORE, slot);
     goto done;
   }
 
