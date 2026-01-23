@@ -372,7 +372,6 @@ static inline void gc_maybe_collect(VM* vm) {
   }
 }
 
-// FNV-1a 64-bit hash with 8-byte word processing
 static inline uint64_t hash_string(const char* chars, size_t len) {
   uint64_t hash = 14695981039346656037ULL;
   size_t i = 0;

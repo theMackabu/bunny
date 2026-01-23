@@ -1,0 +1,12 @@
+let x = 0;
+
+while (x < 5) {
+  std.io.println(x);
+  x = x + 1;
+}
+
+if (x == 5) std.io.println("done");
+else std.io.println("error");
+
+const msg = "hello";
+std.io.println(msg);
