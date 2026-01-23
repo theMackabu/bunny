@@ -59,14 +59,14 @@ static const char* intern_string(Arena* a, const char* str, size_t len) {
   return entry->str;
 }
 
-static const char* INTERN_FN = NULL;
+static const char* INTERN_VOID = NULL;
+static const char* INTERN_FUNC = NULL;
 static const char* INTERN_RETURN = NULL;
 static const char* INTERN_IF = NULL;
 static const char* INTERN_ELSE = NULL;
 static const char* INTERN_WHILE = NULL;
 static const char* INTERN_LET = NULL;
 static const char* INTERN_CONST = NULL;
-static const char* INTERN_VOID = NULL;
 static const char* INTERN_TRUE = NULL;
 static const char* INTERN_FALSE = NULL;
 
@@ -86,16 +86,16 @@ static inline PropID prop_id(const char* name) {
 }
 
 static void intern_init(Arena* a) {
-  if (INTERN_FN) return;
+  if (INTERN_VOID) return;
   
-  INTERN_FN = intern_string(a, "fn", 2);
+  INTERN_VOID = intern_string(a, "void", 4);
+  INTERN_FUNC = intern_string(a, "function", 2);
   INTERN_RETURN = intern_string(a, "return", 6);
   INTERN_IF = intern_string(a, "if", 2);
   INTERN_ELSE = intern_string(a, "else", 4);
   INTERN_WHILE = intern_string(a, "while", 5);
   INTERN_LET = intern_string(a, "let", 3);
   INTERN_CONST = intern_string(a, "const", 5);
-  INTERN_VOID = intern_string(a, "void", 4);
   INTERN_TRUE = intern_string(a, "true", 4);
   INTERN_FALSE = intern_string(a, "false", 5);
   
@@ -107,7 +107,7 @@ typedef enum {
   TOK_ERR,
   
   // keywords
-  TOK_FN = 10,
+  TOK_FUNC = 10,
   TOK_RETURN,
   TOK_IF,
   TOK_ELSE,
@@ -181,7 +181,7 @@ static TokenType parse_keyword(const char* str, size_t len) {
       K("else", TOK_ELSE);
       break;
     case 'f':
-      K("fn", TOK_FN);
+      K("function", TOK_FUNC);
       K("false", TOK_FALSE);
       break;
     case 'i':
@@ -445,14 +445,14 @@ static Token scan_token(Lexer* lex) {
     
     tok.value = (char*)intern_string(lex->arena, &lex->src[start], len);
     
-    if (tok.value == INTERN_FN) { tok.type = TOK_FN; return tok; }
+    if (tok.value == INTERN_VOID) { tok.type = TOK_VOID; return tok; }
+    if (tok.value == INTERN_FUNC) { tok.type = TOK_FUNC; return tok; }
     if (tok.value == INTERN_RETURN) { tok.type = TOK_RETURN; return tok; }
     if (tok.value == INTERN_IF) { tok.type = TOK_IF; return tok; }
     if (tok.value == INTERN_ELSE) { tok.type = TOK_ELSE; return tok; }
     if (tok.value == INTERN_WHILE) { tok.type = TOK_WHILE; return tok; }
     if (tok.value == INTERN_LET) { tok.type = TOK_LET; return tok; }
     if (tok.value == INTERN_CONST) { tok.type = TOK_CONST; return tok; }
-    if (tok.value == INTERN_VOID) { tok.type = TOK_VOID; return tok; }
     if (tok.value == INTERN_TRUE) { tok.type = TOK_TRUE; return tok; }
     if (tok.value == INTERN_FALSE) { tok.type = TOK_FALSE; return tok; }
     
@@ -485,6 +485,24 @@ static Token scan_token(Lexer* lex) {
     tok.type = TOK_STRING;
     
     if (lex->src[lex->pos] == '"') lex->pos++;
+    return tok;
+  }
+  
+  if (c == '\'') {
+    lex->pos++;
+    int start = lex->pos;
+    while (lex->src[lex->pos] && lex->src[lex->pos] != '\'') {
+      if (lex->src[lex->pos] == '\\' && lex->src[lex->pos + 1]) lex->pos++;
+      lex->pos++;
+    }
+    int len = lex->pos - start;
+    
+    tok.value = ARENA_NEW_N(lex->arena, char, len + 1);
+    memcpy(tok.value, &lex->src[start], len);
+    tok.value[len] = '\0';
+    tok.type = TOK_STRING;
+    
+    if (lex->src[lex->pos] == '\'') lex->pos++;
     return tok;
   }
   

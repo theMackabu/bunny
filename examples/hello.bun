@@ -1,7 +1,7 @@
 // cool right?
-fn add(a, b) {
+function add(a, b) {
   return a + b;
 }
 
-std.io.println("Hello world!");
+std.io.println('Hello world!');
 std.io.println(add(5, 10));

@@ -526,7 +526,7 @@ static ASTNode* parse_block_ast(Lexer* lex) {
 
 static ASTNode* parse_func_ast(Lexer* lex) {
   SrcLoc loc = {lex->current.line, lex->current.col};
-  skip(lex, TOK_FN);
+  skip(lex, TOK_FUNC);
   
   ASTNode* node = ast_alloc_loc(lex->arena, NODE_FUNC_DEF, loc);
   node->as.func_def.name = arena_strdup(lex->arena, lex->current.value);
@@ -565,7 +565,7 @@ ASTNode* parse_program_ast(Lexer* lex) {
   node_list_init(lex->arena, &program->as.program);
   
   while (lex->current.type != TOK_EOF && lex->current.type != TOK_ERR) {
-    ASTNode* node = lex->current.type == TOK_FN
+    ASTNode* node = lex->current.type == TOK_FUNC
       ? parse_func_ast(lex)
       : parse_stmt_ast(lex);
     if (node) node_list_push(lex->arena, &program->as.program, node);

@@ -460,7 +460,7 @@ static void bunny_to_string_impl(BunnyStr* s, bunny_t val) {
   
   str_func: {
     ObjCFunc* fn = bunny_as_cfunc(val);
-    bstr_append(s, "<fn ");
+    bstr_append(s, "<func ");
     bstr_append(s, fn && fn->name ? fn->name : "?");
     bstr_append(s, ">");
     return;
