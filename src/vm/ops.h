@@ -28,14 +28,35 @@ VM* vm_create(int code_cap, int stack_cap, Arena* parse_arena) {
   vm->func_count = 0;
   vm->func_cap = 16;
   
-  vm->root = (Module){arena_strdup(&vm->arena, ""), NULL, 0, 0, NULL, 0, 0};
+  ObjObject* root_obj = gc_object(vm, 8);
+  vm->root = (Module){arena_strdup(&vm->arena, ""), bunny_obj((Obj*)root_obj), NULL, 0, 0, NULL, 0, 0};
   vm->cfuncs = NULL;
   vm->cfunc_count = 0;
   vm->cfunc_cap = 0;
   vm->strings = (StringTable){NULL, 0, 0};
+  vm->globals = (Globals){NULL, NULL, 0, 0};
   vm->error = NULL;
   
   return vm;
+}
+
+static inline void vm_global(VM* vm, const char* name, bunny_t val) {
+  if (vm->globals.count >= vm->globals.cap) {
+    int new_cap = vm->globals.cap ? vm->globals.cap * 2 : 8;
+    vm->globals.names = ARENA_GROW(&vm->arena, vm->globals.names, vm->globals.count, new_cap, char*);
+    vm->globals.values = ARENA_GROW(&vm->arena, vm->globals.values, vm->globals.count, new_cap, bunny_t);
+    vm->globals.cap = new_cap;
+  }
+  vm->globals.names[vm->globals.count] = arena_strdup(&vm->arena, name);
+  vm->globals.values[vm->globals.count] = val;
+  vm->globals.count++;
+}
+
+static inline int find_global(VM* vm, const char* name) {
+  range(i, vm->globals.count) {
+    if (strcmp(vm->globals.names[i], name) == 0) return i;
+  }
+  return -1;
 }
 
 Module* vm_module(VM* vm, Module* parent, const char* name) {
@@ -53,8 +74,18 @@ Module* vm_module(VM* vm, Module* parent, const char* name) {
     parent->child_cap = new_cap;
   }
   
+  ObjObject* mod_obj = gc_object(vm, 8);
+  bunny_t mod_val = bunny_obj((Obj*)mod_obj);
+  
   Module* child = &parent->children[parent->child_count++];
-  *child = (Module){arena_strdup(&vm->arena, path), NULL, 0, 0, NULL, 0, 0};
+  *child = (Module){arena_strdup(&vm->arena, path), mod_val, NULL, 0, 0, NULL, 0, 0};
+  
+  if (!bunny_is_nil(parent->obj)) {
+    ObjObject* parent_obj = bunny_as_object(parent->obj);
+    ObjString* key = gc_string(vm, name, strlen(name));
+    obj_set(parent_obj, bunny_str(key), mod_val);
+  }
+  
   return child;
 }
 
@@ -81,6 +112,13 @@ void vm_fn(VM* vm, Module* m, const char* name, cfunc_fn fn) {
     vm->cfunc_cap = new_cap;
   }
   vm->cfuncs[vm->cfunc_count++] = f;
+  
+  if (!bunny_is_nil(m->obj)) {
+    ObjObject* mod_obj = bunny_as_object(m->obj);
+    ObjCFunc* fn_obj = gc_cfunc(vm, fn, f->path);
+    ObjString* key = gc_string(vm, name, strlen(name));
+    obj_set(mod_obj, bunny_str(key), bunny_cfunc(fn_obj));
+  }
 }
 
 static InstrLoc current_emit_loc = {0, 0};

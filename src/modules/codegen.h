@@ -76,6 +76,8 @@ static void codegen_expr(VM* vm, ASTNode* node, Function* current_func, Locals* 
     [NODE_ARRAY] = &&expr_array,
     [NODE_INDEX] = &&expr_index,
     [NODE_PROPERTY] = &&expr_property,
+    [NODE_OBJECT] = &&expr_object,
+    [NODE_METHOD_CALL] = &&expr_method_call,
     [NODE_PROGRAM] = &&done,
     [NODE_FUNC_DEF] = &&done,
     [NODE_RETURN] = &&done,
@@ -120,11 +122,17 @@ static void codegen_expr(VM* vm, ASTNode* node, Function* current_func, Locals* 
       emit(vm, OP_LOAD, param_offset + local);
     } else {
       int param = find_param(current_func, node->as.ident);
-      if (param < 0) {
-        vm_error_at(vm, node->loc, "undefined variable '%s'", node->as.ident);
-        goto done;
+      if (param >= 0) {
+        emit(vm, OP_LOAD, param);
+      } else {
+        int global = find_global(vm, node->as.ident);
+        if (global >= 0) {
+          emit(vm, OP_LOAD_GLOBAL, global);
+        } else {
+          vm_error_at(vm, node->loc, "undefined variable '%s'", node->as.ident);
+          goto done;
+        }
       }
-      emit(vm, OP_LOAD, param);
     }
     goto done;
   }
@@ -181,15 +189,46 @@ static void codegen_expr(VM* vm, ASTNode* node, Function* current_func, Locals* 
   expr_property: {
     codegen_expr(vm, node->as.property.object, current_func, locals);
     
-    static void* prop_dispatch[] = {
-      [PROP_UNKNOWN] = &&prop_unknown,
-      [PROP_LENGTH] = &&prop_length,
-    };
-    
-    goto *prop_dispatch[prop_id(node->as.property.name)];
-    
-    prop_length: emit(vm, OP_LENGTH, 0); goto done;
-    prop_unknown: vm_error_at(vm, node->loc, "unknown property '%s'", node->as.property.name); goto done;
+    PropID pid = prop_id(node->as.property.name);
+    if (pid == PROP_LENGTH) {
+      emit(vm, OP_LENGTH, 0);
+    } else {
+      char* name = node->as.property.name;
+      size_t len = strlen(name);
+      if (len <= STR_IMM_MAX) {
+        uint64_t packed = len;
+        for (size_t i = 0; i < len; i++) {
+          packed |= ((uint64_t)(uint8_t)name[i]) << (8 + i * 8);
+        }
+        emit(vm, OP_STR_IMM, (int64_t)packed);
+      } else if (current_func) {
+        int idx = func_add_string(vm, current_func, name);
+        emit(vm, OP_LOADK, idx);
+      } else emit(vm, OP_LOADK, (int64_t)(intptr_t)arena_strdup(&vm->arena, name));
+      emit(vm, OP_OBJ_GET, 0);
+    }
+    goto done;
+  }
+  
+  expr_object: {
+    int count = node->as.object.keys.count;
+    emit(vm, OP_OBJECT, count);
+    each(i, &node->as.object.keys) {
+      codegen_expr(vm, node->as.object.keys.items[i], current_func, locals);
+      codegen_expr(vm, node->as.object.values.items[i], current_func, locals);
+      emit(vm, OP_OBJ_SET, 0);
+    }
+    goto done;
+  }
+  
+  expr_method_call: {
+    codegen_expr(vm, node->as.method_call.object, current_func, locals);
+    int argc = node->as.method_call.args.count;
+    each(i, &node->as.method_call.args) {
+      codegen_expr(vm, node->as.method_call.args.items[i], current_func, locals);
+    }
+    emit(vm, OP_CALL_VALUE, argc);
+    goto done;
   }
 
   done:;
@@ -218,6 +257,7 @@ static void codegen_stmt(VM* vm, ASTNode* node, Function* current_func, Locals* 
     [NODE_COMPOUND_ASSIGN] = &&stmt_compound_assign,
     [NODE_INCDEC] = &&stmt_incdec,
     [NODE_INDEX_ASSIGN] = &&stmt_index_assign,
+    [NODE_PROPERTY_ASSIGN] = &&stmt_prop_assign,
     [NODE_PROGRAM] = &&stmt_done,
     [NODE_FUNC_DEF] = &&stmt_done,
     [NODE_NUMBER] = &&stmt_done,
@@ -227,7 +267,9 @@ static void codegen_stmt(VM* vm, ASTNode* node, Function* current_func, Locals* 
     [NODE_CALL] = &&stmt_done,
     [NODE_ARRAY] = &&stmt_done,
     [NODE_INDEX] = &&stmt_done,
-    [NODE_PROPERTY] = &&stmt_done
+    [NODE_PROPERTY] = &&stmt_done,
+    [NODE_OBJECT] = &&stmt_done,
+    [NODE_METHOD_CALL] = &&stmt_done
   };
 
   goto *dispatch[node->type];
@@ -374,6 +416,27 @@ static void codegen_stmt(VM* vm, ASTNode* node, Function* current_func, Locals* 
     codegen_expr(vm, node->as.index_assign.index, current_func, locals);
     codegen_expr(vm, node->as.index_assign.value, current_func, locals);
     emit(vm, OP_INDEX_SET, 0);
+    goto done;
+  }
+  
+  stmt_prop_assign: {
+    codegen_expr(vm, node->as.prop_assign.object, current_func, locals);
+    
+    char* name = node->as.prop_assign.name;
+    size_t len = strlen(name);
+    if (len <= STR_IMM_MAX) {
+      uint64_t packed = len;
+      for (size_t i = 0; i < len; i++) {
+        packed |= ((uint64_t)(uint8_t)name[i]) << (8 + i * 8);
+      }
+      emit(vm, OP_STR_IMM, (int64_t)packed);
+    } else if (current_func) {
+      int idx = func_add_string(vm, current_func, name);
+      emit(vm, OP_LOADK, idx);
+    } else emit(vm, OP_LOADK, (int64_t)(intptr_t)arena_strdup(&vm->arena, name));
+    
+    codegen_expr(vm, node->as.prop_assign.value, current_func, locals);
+    emit(vm, OP_OBJ_SET, 0);
     goto done;
   }
 

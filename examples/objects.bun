@@ -1,0 +1,16 @@
+const obj = { name: "bunny", version: 1 };
+std.io.println(obj);
+std.io.println(obj.name);
+std.io.println(obj.version);
+
+obj.author = "themackabu";
+std.io.println(obj);
+std.io.println(obj.author);
+
+const info = std.mem.info();
+std.io.println(info);
+std.io.println(info.bytes);
+std.io.println(info.objects);
+
+std.io.println("std:")
+std.io.println(std);

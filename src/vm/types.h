@@ -30,6 +30,11 @@ typedef enum {
   OP_INDEX,
   OP_INDEX_SET,
   OP_LENGTH,
+  OP_OBJECT,
+  OP_OBJ_GET,
+  OP_OBJ_SET,
+  OP_CALL_VALUE,
+  OP_LOAD_GLOBAL,
   OP_HALT
 } Opcode;
 
@@ -141,6 +146,7 @@ typedef struct Module Module;
 
 struct Module {
   char* name;
+  bunny_t obj;
   Module* children;
   int child_count;
   int child_cap;
@@ -170,6 +176,25 @@ typedef struct ObjSlotted {
   uint8_t slot_mask;
   bunny_t slots[MAX_SLOTS];
 } ObjSlotted;
+
+typedef struct ObjEntry {
+  uint64_t hash;
+  bunny_t key;
+  bunny_t value;
+} ObjEntry;
+
+typedef struct ObjObject {
+  Obj header;
+  ObjEntry* entries;
+  int count;
+  int cap;
+} ObjObject;
+
+typedef struct ObjCFunc {
+  Obj header;
+  cfunc_fn call;
+  const char* name;
+} ObjCFunc;
 
 static inline int obj_has_slot(ObjSlotted* obj, internal_slot_t slot) {
   if (!obj || slot >= MAX_SLOTS) return 0;
@@ -201,6 +226,13 @@ typedef struct {
   int cap;
 } StringTable;
 
+typedef struct {
+  char** names;
+  bunny_t* values;
+  int count;
+  int cap;
+} Globals;
+
 struct VM {
   Instruction* code;
   bunny_t* stack;
@@ -209,6 +241,7 @@ struct VM {
   Module root;
   cfunc** cfuncs;
   StringTable strings;
+  Globals globals;
   int cfunc_count;
   int cfunc_cap;
   int code_size;
@@ -310,7 +343,7 @@ static inline ObjArray* bunny_as_arr(bunny_t v) {
 
 static inline Obj* bunny_as_obj(bunny_t v) {
   uint8_t t = vtype(v);
-  if (t == T_STR || t == T_OBJ || t == T_ARR) return (Obj*)(uintptr_t)vdata(v);
+  if (t == T_STR || t == T_OBJ || t == T_ARR || t == T_FUNC) return (Obj*)(uintptr_t)vdata(v);
   return NULL;
 }
 
@@ -319,8 +352,31 @@ static inline int bunny_is_bool(bunny_t v) { return vtype(v) == T_BOOL; }
 static inline int bunny_is_num(bunny_t v) { return vtype(v) == T_NUM; }
 static inline int bunny_is_str(bunny_t v) { return vtype(v) == T_STR; }
 static inline int bunny_is_arr(bunny_t v) { return vtype(v) == T_ARR; }
-static inline int bunny_is_obj(bunny_t v) { return vtype(v) == T_OBJ; }
 static inline int bunny_str_eq(ObjString* a, ObjString* b) { return a == b; }
+
+static inline int bunny_is_object(bunny_t v) { 
+  return vtype(v) == T_OBJ && ((Obj*)(uintptr_t)vdata(v))->type == OBJ_OBJECT; 
+}
+
+static inline int bunny_is_cfunc(bunny_t v) { 
+  return vtype(v) == T_FUNC && ((Obj*)(uintptr_t)vdata(v))->type == OBJ_CFUNC; 
+}
+
+static inline bunny_t bunny_cfunc(ObjCFunc* f) {
+  return mkval(T_FUNC, (uint64_t)(uintptr_t)f);
+}
+
+static inline ObjObject* bunny_as_object(bunny_t v) {
+  if (vtype(v) != T_OBJ) return NULL;
+  Obj* obj = (Obj*)(uintptr_t)vdata(v);
+  return obj && obj->type == OBJ_OBJECT ? (ObjObject*)obj : NULL;
+}
+
+static inline ObjCFunc* bunny_as_cfunc(bunny_t v) {
+  if (vtype(v) != T_FUNC) return NULL;
+  Obj* obj = (Obj*)(uintptr_t)vdata(v);
+  return obj && obj->type == OBJ_CFUNC ? (ObjCFunc*)obj : NULL;
+}
 
 typedef struct {
   Arena* arena;
@@ -364,7 +420,9 @@ static void bunny_to_string_impl(BunnyStr* s, bunny_t val) {
     [T_BOOL] = &&str_bool,
     [T_STR]  = &&str_string,
     [T_OBJ]  = &&str_obj,
-    [T_ARR]  = &&str_array
+    [T_ARR]  = &&str_array,
+    [T_FUNC] = &&str_func,
+    [T_ERR]  = &&str_nil
   };
   
   goto *dispatch[type];
@@ -396,8 +454,29 @@ static void bunny_to_string_impl(BunnyStr* s, bunny_t val) {
     return;
   }
   
+  str_func: {
+    ObjCFunc* fn = bunny_as_cfunc(val);
+    bstr_append(s, "<fn ");
+    bstr_append(s, fn && fn->name ? fn->name : "?");
+    bstr_append(s, ">");
+    return;
+  }
+  
   str_obj: {
-    bstr_append(s, "<object>");
+    ObjObject* obj = bunny_as_object(val);
+    if (!obj) { bstr_append(s, "<object>"); return; }
+    bstr_append(s, "{");
+    int first = 1;
+    for (int i = 0; i < obj->cap; i++) {
+      if (obj->entries[i].hash != 0) {
+        if (!first) bstr_append(s, ", ");
+        first = 0;
+        bunny_to_string_impl(s, obj->entries[i].key);
+        bstr_append(s, ": ");
+        bunny_to_string_impl(s, obj->entries[i].value);
+      }
+    }
+    bstr_append(s, "}");
     return;
   }
   

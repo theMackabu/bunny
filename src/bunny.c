@@ -43,6 +43,7 @@ int main(int argc, char** argv) {
   if (!source) return die("error: could not open '%s'", filepath);
   
   Module* root = Bunny.init(source);  
+  
   Module* std = Bunny.module(root, "std");
   Module* io = Bunny.module(std, "io");
   
@@ -53,6 +54,9 @@ int main(int argc, char** argv) {
   Bunny.fn(mem, "stress", fn_stress_gc);
   Bunny.fn(mem, "info", fn_gc_info);
   Bunny.fn(mem, "collect", fn_gc_collect);
+  
+  Bunny.global("global", Bunny.module_obj(root));
+  Bunny.global("std", Bunny.module_obj(std));
   
   if (!Bunny.compile()) { Bunny.free(); return EXIT_FAILURE; }
   if (debug) Bunny.debug();

@@ -79,6 +79,41 @@ static inline void bunny_debug(void) {
   print_debug(rt->source, rt->ast, rt->stats, rt->vm, startup_ms);
 }
 
+static inline bunny_t bunny_string_val(VM* vm, const char* str) {
+  return bunny_str(gc_string(vm, str, strlen(str)));
+}
+
+static inline bunny_t bunny_array_val(VM* vm, int cap) {
+  return bunny_arr(gc_array(vm, cap));
+}
+
+static inline bunny_t bunny_object_val(VM* vm, int cap) {
+  return bunny_obj((Obj*)gc_object(vm, cap));
+}
+
+static inline void bunny_array_push_val(bunny_t arr, bunny_t val) {
+  ObjArray* a = bunny_as_arr(arr);
+  if (a) gc_array_push(a, val);
+}
+
+static inline void bunny_object_set_val(bunny_t obj, bunny_t key, bunny_t val) {
+  ObjObject* o = bunny_as_object(obj);
+  if (o) obj_set(o, key, val);
+}
+
+static inline bunny_t bunny_object_get_val(bunny_t obj, bunny_t key) {
+  ObjObject* o = bunny_as_object(obj);
+  return o ? obj_get(o, key) : bunny_nil();
+}
+
+static inline void bunny_global_val(const char* name, bunny_t val) {
+  vm_global(rt->vm, name, val);
+}
+
+static inline bunny_t bunny_module_obj(Module* m) {
+  return m->obj;
+}
+
 static const struct {
   Module* (*init)(char *source);
   Module* (*root)(void);
@@ -92,6 +127,14 @@ static const struct {
   bunny_t (*error)(VM* vm, const char* msg);
   bunny_t (*nil)(void);
   bunny_t (*num)(double v);
+  bunny_t (*string)(VM* vm, const char* str);
+  bunny_t (*array)(VM* vm, int cap);
+  bunny_t (*object)(VM* vm, int cap);
+  void (*push)(bunny_t arr, bunny_t val);
+  void (*set)(bunny_t obj, bunny_t key, bunny_t val);
+  bunny_t (*get)(bunny_t obj, bunny_t key);
+  void (*global)(const char* name, bunny_t val);
+  bunny_t (*module_obj)(Module* m);
   double *start_time;
 } Bunny = {
   .init = bunny_init,
@@ -106,6 +149,14 @@ static const struct {
   .error = bunny_error,
   .nil = bunny_nil,
   .num = bunny_num,
+  .string = bunny_string_val,
+  .array = bunny_array_val,
+  .object = bunny_object_val,
+  .push = bunny_array_push_val,
+  .set = bunny_object_set_val,
+  .get = bunny_object_get_val,
+  .global = bunny_global_val,
+  .module_obj = bunny_module_obj,
   .start_time = &bunny_start_time
 };
 

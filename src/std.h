@@ -22,12 +22,16 @@ bunny_t fn_println(VM* vm, bunny_t* args, int argc) {
 }
 
 bunny_t fn_gc_info(VM* vm, bunny_t* args, int argc) {
-  printf("gc: %zu bytes, %zu threshold\n", vm->gc.bytes_allocated, vm->gc.next_gc);
   int count = 0;
-  Obj* obj = vm->gc.objects;
-  while (obj) { count++; obj = obj->next; }
-  printf("objects: %d\n", count);
-  return Bunny.num(count);
+  Obj* o = vm->gc.objects;
+  while (o) { count++; o = o->next; }
+  
+  bunny_t obj = Bunny.object(vm, 8);
+  Bunny.set(obj, Bunny.string(vm, "bytes"), Bunny.num((double)vm->gc.bytes_allocated));
+  Bunny.set(obj, Bunny.string(vm, "threshold"), Bunny.num((double)vm->gc.next_gc));
+  Bunny.set(obj, Bunny.string(vm, "objects"), Bunny.num(count));
+  
+  return obj;
 }
 
 bunny_t fn_gc_collect(VM* vm, bunny_t* args, int argc) {

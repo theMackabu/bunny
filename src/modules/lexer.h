@@ -123,6 +123,7 @@ typedef enum {
   TOK_RBRACE, TOK_LBRACKET,
   TOK_RBRACKET, TOK_COMMA,
   TOK_SEMICOLON, TOK_DOT,
+  TOK_COLON,
   
   // binary operators
   TOK_PLUS = 50,
@@ -273,6 +274,7 @@ static const uint8_t single_char_tok[128] = {
   [','] = TOK_COMMA,
   [';'] = TOK_SEMICOLON,
   ['.'] = TOK_DOT,
+  [':'] = TOK_COLON,
 };
 
 typedef struct {

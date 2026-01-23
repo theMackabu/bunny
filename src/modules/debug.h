@@ -35,7 +35,10 @@ static void ast_print(ASTNode* node, int indent) {
     [NODE_ARRAY] = &&ast_array,
     [NODE_INDEX] = &&ast_index,
     [NODE_INDEX_ASSIGN] = &&ast_index_assign,
-    [NODE_PROPERTY] = &&ast_property
+    [NODE_PROPERTY] = &&ast_property,
+    [NODE_OBJECT] = &&ast_object,
+    [NODE_PROPERTY_ASSIGN] = &&ast_prop_assign,
+    [NODE_METHOD_CALL] = &&ast_method_call
   };
 
   goto *dispatch[node->type];
@@ -163,6 +166,33 @@ static void ast_print(ASTNode* node, int indent) {
     PRINT_CHILD(node->as.property.object);
     return;
   }
+  
+  ast_object: {
+    printf("Object\n");
+    each(i, &node->as.object.keys) {
+      range(j, indent + 1) printf("  ");
+      printf("Key:\n");
+      PRINT_CHILD(node->as.object.keys.items[i]);
+      range(j, indent + 1) printf("  ");
+      printf("Value:\n");
+      PRINT_CHILD(node->as.object.values.items[i]);
+    }
+    return;
+  }
+  
+  ast_prop_assign: {
+    printf("PropertyAssign: .%s\n", node->as.prop_assign.name);
+    PRINT_CHILD(node->as.prop_assign.object);
+    PRINT_CHILD(node->as.prop_assign.value);
+    return;
+  }
+  
+  ast_method_call: {
+    printf("MethodCall\n");
+    PRINT_CHILD(node->as.method_call.object);
+    PRINT_CHILDREN(&node->as.method_call.args);
+    return;
+  }
 
   #undef PRINT_CHILD
   #undef PRINT_CHILDREN
@@ -194,6 +224,11 @@ static void print_bytecode(VM* vm) {
     [OP_INDEX] = "INDEX",
     [OP_INDEX_SET] = "INDEX_SET",
     [OP_LENGTH] = "LENGTH",
+    [OP_OBJECT] = "OBJECT",
+    [OP_OBJ_GET] = "OBJ_GET",
+    [OP_OBJ_SET] = "OBJ_SET",
+    [OP_CALL_VALUE] = "CALL_VAL",
+    [OP_LOAD_GLOBAL] = "LOAD_GLB",
     [OP_HALT] = "HALT"
   };
   
@@ -219,15 +254,16 @@ static void print_gc(VM* vm) {
   printf("  bytes_allocated: %zu\n", vm->gc.bytes_allocated);
   printf("  next_gc: %zu\n", vm->gc.next_gc);
   
-  int obj_count = 0, strings = 0, arrays = 0;
+  int obj_count = 0, strings = 0, arrays = 0, objects = 0;
   Obj* obj = vm->gc.objects;
   while (obj) {
     obj_count++;
     if (obj->type == OBJ_STRING) strings++;
     else if (obj->type == OBJ_ARRAY) arrays++;
+    else if (obj->type == OBJ_OBJECT) objects++;
     obj = obj->next;
   }
-  printf("  objects: %d (strings=%d, arrays=%d)\n\n", obj_count, strings, arrays);
+  printf("  objects: %d (strings=%d, arrays=%d, objects=%d)\n\n", obj_count, strings, arrays, objects);
 }
 
 static void print_arena(Arena* a, const char* name) {

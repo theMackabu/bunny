@@ -35,6 +35,9 @@ typedef enum {
   NODE_INDEX,
   NODE_INDEX_ASSIGN,
   NODE_PROPERTY,
+  NODE_OBJECT,
+  NODE_PROPERTY_ASSIGN,
+  NODE_METHOD_CALL,
 } NodeType;
 
 typedef struct ASTNode ASTNode;
@@ -121,6 +124,22 @@ typedef struct {
   char* name;
 } PropertyNode;
 
+typedef struct {
+  NodeList keys;
+  NodeList values;
+} ObjectNode;
+
+typedef struct {
+  ASTNode* object;
+  char* name;
+  ASTNode* value;
+} PropertyAssignNode;
+
+typedef struct {
+  ASTNode* object;
+  NodeList args;
+} MethodCallNode;
+
 struct ASTNode {
   NodeType type;
   SrcLoc loc;
@@ -140,6 +159,9 @@ struct ASTNode {
     IndexNode index;
     IndexAssignNode index_assign;
     PropertyNode property;
+    ObjectNode object;
+    PropertyAssignNode prop_assign;
+    MethodCallNode method_call;
     int number;
     char* string;
     char* ident;
@@ -209,6 +231,9 @@ static int ast_expr_stack_depth(ASTNode* node) {
     [NODE_INDEX] = &&depth_index,
     [NODE_INDEX_ASSIGN] = &&depth_index_assign,
     [NODE_PROPERTY] = &&depth_property,
+    [NODE_OBJECT] = &&depth_object,
+    [NODE_PROPERTY_ASSIGN] = &&depth_prop_assign,
+    [NODE_METHOD_CALL] = &&depth_method_call,
   };
 
   goto *dispatch[node->type];
@@ -260,6 +285,30 @@ static int ast_expr_stack_depth(ASTNode* node) {
   depth_property: {
     return ast_expr_stack_depth(node->as.property.object);
   }
+  
+  depth_object: {
+    int max = 0;
+    each(i, &node->as.object.values) {
+      int depth = ast_expr_stack_depth(node->as.object.values.items[i]) + i * 2;
+      if (depth > max) max = depth;
+    }
+    return max > 1 ? max : 1;
+  }
+  
+  depth_prop_assign: {
+    int obj = ast_expr_stack_depth(node->as.prop_assign.object);
+    int val = ast_expr_stack_depth(node->as.prop_assign.value);
+    return (obj > val + 1) ? obj : val + 1;
+  }
+  
+  depth_method_call: {
+    int max = ast_expr_stack_depth(node->as.method_call.object);
+    each(i, &node->as.method_call.args) {
+      int depth = ast_expr_stack_depth(node->as.method_call.args.items[i]) + i + 1;
+      if (depth > max) max = depth;
+    }
+    return max > 1 ? max : 1;
+  }
 
   depth_zero: {
     return 0;
@@ -290,6 +339,9 @@ static int ast_count_instructions(ASTNode* node) {
     [NODE_INDEX] = &&count_index,
     [NODE_INDEX_ASSIGN] = &&count_index_assign,
     [NODE_PROPERTY] = &&count_property,
+    [NODE_OBJECT] = &&count_object,
+    [NODE_PROPERTY_ASSIGN] = &&count_prop_assign,
+    [NODE_METHOD_CALL] = &&count_method_call,
   };
 
   goto *dispatch[node->type];
@@ -363,6 +415,29 @@ static int ast_count_instructions(ASTNode* node) {
   count_property: {
     return ast_count_instructions(node->as.property.object) + 1;
   }
+  
+  count_object: {
+    each(i, &node->as.object.values) {
+      count += ast_count_instructions(node->as.object.keys.items[i]);
+      count += ast_count_instructions(node->as.object.values.items[i]);
+      count += 1;
+    }
+    return count + 1;
+  }
+  
+  count_prop_assign: {
+    count += ast_count_instructions(node->as.prop_assign.object);
+    count += ast_count_instructions(node->as.prop_assign.value);
+    return count + 2;
+  }
+  
+  count_method_call: {
+    count += ast_count_instructions(node->as.method_call.object);
+    each(i, &node->as.method_call.args) {
+      count += ast_count_instructions(node->as.method_call.args.items[i]);
+    }
+    return count + 1;
+  }
 }
 
 static int ast_max_stack_depth(ASTNode* node) {
@@ -389,6 +464,9 @@ static int ast_max_stack_depth(ASTNode* node) {
     [NODE_INDEX] = &&max_expr,
     [NODE_INDEX_ASSIGN] = &&max_index_assign,
     [NODE_PROPERTY] = &&max_expr,
+    [NODE_OBJECT] = &&max_expr,
+    [NODE_PROPERTY_ASSIGN] = &&max_prop_assign,
+    [NODE_METHOD_CALL] = &&max_expr,
   };
 
   goto *dispatch[node->type];
@@ -452,6 +530,13 @@ static int ast_max_stack_depth(ASTNode* node) {
     if (idx + 1 > m) m = idx + 1;
     if (val + 2 > m) m = val + 2;
     return m > 3 ? m : 3;
+  }
+  
+  max_prop_assign: {
+    int obj = ast_expr_stack_depth(node->as.prop_assign.object);
+    int val = ast_expr_stack_depth(node->as.prop_assign.value);
+    int m = obj > val + 1 ? obj : val + 1;
+    return m > 2 ? m : 2;
   }
 }
 

@@ -27,9 +27,8 @@ typedef struct {
 
 typedef struct {
   VM* vm;
-  uint8_t* new_heap;
-  size_t new_used;
-  size_t new_cap;
+  Obj* new_list;
+  size_t new_bytes;
   GCForwardTable fwd;
   GCWorkQueue work;
 } GCContext;
@@ -170,7 +169,9 @@ static inline size_t gc_obj_size(Obj* obj) {
   static void* dispatch[] = {
     [OBJ_STRING] = &&size_string,
     [OBJ_ARRAY] = &&size_array,
-    [OBJ_SLOTTED] = &&size_slotted
+    [OBJ_SLOTTED] = &&size_slotted,
+    [OBJ_OBJECT] = &&size_object,
+    [OBJ_CFUNC] = &&size_cfunc
   };
   goto *dispatch[obj->type];
   
@@ -181,14 +182,8 @@ static inline size_t gc_obj_size(Obj* obj) {
   
   size_array: return sizeof(ObjArray);
   size_slotted: return sizeof(ObjSlotted);
-}
-
-static void* gc_heap_alloc(GCContext* ctx, size_t size) {
-  size = (size + 7) & ~7;
-  if (ctx->new_used + size > ctx->new_cap) return NULL;
-  void* ptr = ctx->new_heap + ctx->new_used;
-  ctx->new_used += size;
-  return ptr;
+  size_object: return sizeof(ObjObject);
+  size_cfunc: return sizeof(ObjCFunc);
 }
 
 static Obj* gc_copy_obj(GCContext* ctx, Obj* old);
@@ -205,6 +200,7 @@ static bunny_t gc_update_val(GCContext* ctx, bunny_t val) {
   
   if (t == T_STR) return bunny_str((ObjString*)new_obj);
   if (t == T_ARR) return bunny_arr((ObjArray*)new_obj);
+  if (t == T_FUNC) return bunny_cfunc((ObjCFunc*)new_obj);
   
   return bunny_obj(new_obj);
 }
@@ -216,12 +212,14 @@ static Obj* gc_copy_obj(GCContext* ctx, Obj* old) {
   if (existing) return existing;
   
   size_t size = gc_obj_size(old);
-  Obj* new_obj = gc_heap_alloc(ctx, size);
+  Obj* new_obj = malloc(size);
   if (!new_obj) return old;
   
   memcpy(new_obj, old, size);
-  new_obj->next = NULL;
+  new_obj->next = ctx->new_list;
   new_obj->marked = 0;
+  ctx->new_list = new_obj;
+  ctx->new_bytes += size;
   
   fwd_add(&ctx->fwd, old, new_obj);
   work_push(&ctx->work, old);
@@ -236,7 +234,9 @@ static void gc_process_obj(GCContext* ctx, Obj* old) {
   static void* dispatch[] = {
     [OBJ_STRING] = &&done,
     [OBJ_ARRAY] = &&process_array,
-    [OBJ_SLOTTED] = &&process_slotted
+    [OBJ_SLOTTED] = &&process_slotted,
+    [OBJ_OBJECT] = &&process_object,
+    [OBJ_CFUNC] = &&done
   };
   goto *dispatch[old->type];
   
@@ -261,6 +261,21 @@ static void gc_process_obj(GCContext* ctx, Obj* old) {
         new_s->slots[i] = gc_update_val(ctx, old_s->slots[i]);
       }
     }
+    goto done;
+  }
+  
+  process_object: {
+    ObjObject* old_o = (ObjObject*)old;
+    ObjObject* new_o = (ObjObject*)new_obj;
+    
+    if (old_o->cap > 0 && old_o->entries) {
+      new_o->entries = malloc(sizeof(ObjEntry) * old_o->cap);
+      range(i, old_o->cap) {
+        new_o->entries[i].hash = old_o->entries[i].hash;
+        new_o->entries[i].key = gc_update_val(ctx, old_o->entries[i].key);
+        new_o->entries[i].value = gc_update_val(ctx, old_o->entries[i].value);
+      }
+    }
   }
   done:;
 }
@@ -276,30 +291,21 @@ static size_t gc_compact(VM* vm) {
   if (!vm->gc.objects) return 0;
   
   size_t old_bytes = vm->gc.bytes_allocated;
-  size_t new_cap = old_bytes * 2;
-  if (new_cap < GC_MIN_HEAP_SIZE) new_cap = GC_MIN_HEAP_SIZE;
-  
-  uint8_t* new_heap = malloc(new_cap);
-  if (!new_heap) return 0;
-  
   size_t estimated = old_bytes / 64;
   if (estimated < 64) estimated = 64;
   
   GCContext ctx = {
     .vm = vm,
-    .new_heap = new_heap,
-    .new_used = 0,
-    .new_cap = new_cap
+    .new_list = NULL,
+    .new_bytes = 0
   };
   
   if (!fwd_init(&ctx.fwd, estimated)) {
-    free(new_heap);
     return 0;
   }
   
   if (!work_init(&ctx.work, estimated / 4 < 64 ? 64 : estimated / 4)) {
     fwd_free(&ctx.fwd);
-    free(new_heap);
     return 0;
   }
   
@@ -307,7 +313,28 @@ static size_t gc_compact(VM* vm) {
     vm->stack[i] = gc_update_val(&ctx, vm->stack[i]);
   }
   
+  range(i, vm->globals.count) {
+    vm->globals.values[i] = gc_update_val(&ctx, vm->globals.values[i]);
+  }
+  
+  range(i, vm->strings.cap) {
+    ObjString* entry = vm->strings.entries[i];
+    if (entry) {
+      gc_copy_obj(&ctx, (Obj*)entry);
+    }
+  }
+  
   gc_drain_work(&ctx);
+  
+  range(i, vm->strings.cap) {
+    ObjString* entry = vm->strings.entries[i];
+    if (entry) {
+      Obj* new_str = fwd_lookup(&ctx.fwd, (Obj*)entry);
+      if (new_str) {
+        vm->strings.entries[i] = (ObjString*)new_str;
+      }
+    }
+  }
   
   Obj* old_obj = vm->gc.objects;
   while (old_obj) {
@@ -315,51 +342,25 @@ static size_t gc_compact(VM* vm) {
     if (old_obj->type == OBJ_ARRAY) {
       ObjArray* arr = (ObjArray*)old_obj;
       free(arr->items);
+    } else if (old_obj->type == OBJ_OBJECT) {
+      ObjObject* obj = (ObjObject*)old_obj;
+      free(obj->entries);
     }
     free(old_obj);
     old_obj = next;
   }
   
-  Obj* new_list = NULL;
-  size_t offset = 0;
-  while (offset < ctx.new_used) {
-    Obj* obj = (Obj*)(new_heap + offset);
-    size_t size = gc_obj_size(obj);
-    size = (size + 7) & ~7;
-    
-    Obj* copy = malloc(size);
-    memcpy(copy, obj, size);
-    copy->next = new_list;
-    new_list = copy;
-    
-    if (copy->type == OBJ_ARRAY) {
-      ObjArray* src = (ObjArray*)obj;
-      ObjArray* dst = (ObjArray*)copy;
-      if (src->items && src->count > 0) {
-        dst->items = malloc(sizeof(bunny_t) * src->cap);
-        memcpy(dst->items, src->items, sizeof(bunny_t) * src->count);
-      }
-    }
-    
-    offset += size;
-  }
+  vm->gc.objects = ctx.new_list;
+  vm->gc.bytes_allocated = ctx.new_bytes;
   
-  vm->gc.objects = new_list;
-  vm->gc.bytes_allocated = ctx.new_used;
+  size_t new_threshold = ctx.new_bytes * 2;
+  if (new_threshold < GC_MIN_HEAP_SIZE) new_threshold = GC_MIN_HEAP_SIZE;
+  vm->gc.next_gc = new_threshold;
   
-  size_t shrunk = new_cap;
-  if (old_bytes >= GC_SHRINK_THRESHOLD * ctx.new_used && ctx.new_used < old_bytes) {
-    shrunk = ctx.new_used * 2;
-    if (shrunk < GC_MIN_HEAP_SIZE) shrunk = GC_MIN_HEAP_SIZE;
-  }
-  
-  vm->gc.next_gc = shrunk;
-  
-  free(new_heap);
   work_free(&ctx.work);
   fwd_free(&ctx.fwd);
   
-  return old_bytes > ctx.new_used ? old_bytes - ctx.new_used : 0;
+  return old_bytes > ctx.new_bytes ? old_bytes - ctx.new_bytes : 0;
 }
 
 static inline void gc_collect(VM* vm) {
@@ -477,6 +478,92 @@ static inline void gc_array_push(ObjArray* arr, bunny_t val) {
     arr->items = realloc(arr->items, sizeof(bunny_t) * arr->cap);
   }
   arr->items[arr->count++] = val;
+}
+
+static inline ObjObject* gc_object(VM* vm, int cap) {
+  gc_maybe_collect(vm);
+  ObjObject* obj = GC_NEW(&vm->gc, ObjObject, OBJ_OBJECT);
+  obj->count = 0;
+  obj->cap = cap > 0 ? cap : 8;
+  obj->entries = calloc(obj->cap, sizeof(ObjEntry));
+  return obj;
+}
+
+static inline ObjCFunc* gc_cfunc(VM* vm, cfunc_fn fn, const char* name) {
+  gc_maybe_collect(vm);
+  ObjCFunc* f = GC_NEW(&vm->gc, ObjCFunc, OBJ_CFUNC);
+  f->call = fn;
+  f->name = name;
+  return f;
+}
+
+static inline uint64_t bunny_hash(bunny_t val) {
+  uint8_t t = vtype(val);
+  if (t == T_STR) {
+    ObjString* str = bunny_as_str(val);
+    return str ? str->hash : 0;
+  }
+  if (t == T_NUM) {
+    union { double d; uint64_t u; } u = { tod(val) };
+    return u.u ^ (u.u >> 32);
+  }
+  return val;
+}
+
+static inline void obj_grow(ObjObject* obj) {
+  int old_cap = obj->cap;
+  ObjEntry* old_entries = obj->entries;
+  
+  obj->cap = old_cap * 2;
+  obj->entries = calloc(obj->cap, sizeof(ObjEntry));
+  
+  for (int i = 0; i < old_cap; i++) {
+    if (old_entries[i].hash == 0) continue;
+    uint64_t hash = old_entries[i].hash;
+    int idx = hash & (obj->cap - 1);
+    while (obj->entries[idx].hash != 0) {
+      idx = (idx + 1) & (obj->cap - 1);
+    }
+    obj->entries[idx] = old_entries[i];
+  }
+  free(old_entries);
+}
+
+static inline void obj_set(ObjObject* obj, bunny_t key, bunny_t value) {
+  if (obj->count >= obj->cap * 3 / 4) obj_grow(obj);
+  
+  uint64_t hash = bunny_hash(key);
+  if (hash == 0) hash = 1;
+  
+  int idx = hash & (obj->cap - 1);
+  while (obj->entries[idx].hash != 0) {
+    if (obj->entries[idx].hash == hash) {
+      obj->entries[idx].value = value;
+      return;
+    }
+    idx = (idx + 1) & (obj->cap - 1);
+  }
+  
+  obj->entries[idx].hash = hash;
+  obj->entries[idx].key = key;
+  obj->entries[idx].value = value;
+  obj->count++;
+}
+
+static inline bunny_t obj_get(ObjObject* obj, bunny_t key) {
+  if (obj->count == 0) return bunny_nil();
+  
+  uint64_t hash = bunny_hash(key);
+  if (hash == 0) hash = 1;
+  
+  int idx = hash & (obj->cap - 1);
+  while (obj->entries[idx].hash != 0) {
+    if (obj->entries[idx].hash == hash) {
+      return obj->entries[idx].value;
+    }
+    idx = (idx + 1) & (obj->cap - 1);
+  }
+  return bunny_nil();
 }
 
 #endif

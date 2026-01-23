@@ -43,6 +43,11 @@ void run_vm(VM* vm) {
     [OP_INDEX] = &&op_index,
     [OP_INDEX_SET] = &&op_index_set,
     [OP_LENGTH] = &&op_length,
+    [OP_OBJECT] = &&op_object,
+    [OP_OBJ_GET] = &&op_obj_get,
+    [OP_OBJ_SET] = &&op_obj_set,
+    [OP_CALL_VALUE] = &&op_call_value,
+    [OP_LOAD_GLOBAL] = &&op_load_global,
     [OP_HALT] = &&op_halt
   };
   
@@ -293,9 +298,77 @@ void run_vm(VM* vm) {
     } else if (t == T_STR) {
       ObjString* str = bunny_as_str(val);
       vm_push(vm, bunny_num(str ? (double)str->len : 0));
+    } else if (t == T_OBJ) {
+      ObjObject* obj = bunny_as_object(val);
+      vm_push(vm, bunny_num(obj ? obj->count : 0));
     } else {
       vm_push(vm, bunny_num(0));
     }
+    NEXT();
+  }
+  
+  op_object: {
+    int cap = (int)vm->code[pc].operand;
+    ObjObject* obj = gc_object(vm, cap > 0 ? cap * 2 : 8);
+    vm_push(vm, bunny_obj((Obj*)obj));
+    NEXT();
+  }
+  
+  op_obj_get: {
+    bunny_t key = vm_pop(vm);
+    bunny_t obj_val = vm_pop(vm);
+    
+    ObjObject* obj = bunny_as_object(obj_val);
+    if (!obj) {
+      rt_error(vm, pc, "cannot get property of non-object");
+      goto op_halt;
+    }
+    
+    vm_push(vm, obj_get(obj, key));
+    NEXT();
+  }
+  
+  op_obj_set: {
+    bunny_t val = vm_pop(vm);
+    bunny_t key = vm_pop(vm);
+    bunny_t obj_val = vm->stack[vm->sp - 1];
+    
+    ObjObject* obj = bunny_as_object(obj_val);
+    if (!obj) {
+      rt_error(vm, pc, "cannot set property on non-object");
+      goto op_halt;
+    }
+    
+    obj_set(obj, key, val);
+    NEXT();
+  }
+  
+  op_call_value: {
+    int argc = (int)vm->code[pc].operand;
+    bunny_t fn_val = vm->stack[vm->sp - argc - 1];
+    
+    ObjCFunc* fn = bunny_as_cfunc(fn_val);
+    if (!fn) {
+      rt_error(vm, pc, "cannot call non-function value");
+      goto op_halt;
+    }
+    
+    bunny_t args[argc];
+    for (int i = argc - 1; i >= 0; i--) args[i] = vm_pop(vm);
+    vm_pop(vm);
+    
+    vm_push(vm, fn->call(vm, args, argc));
+    if (vm->error) goto op_halt;
+    NEXT();
+  }
+  
+  op_load_global: {
+    int idx = (int)vm->code[pc].operand;
+    if (idx < 0 || idx >= vm->globals.count) {
+      rt_error(vm, pc, "invalid global index");
+      goto op_halt;
+    }
+    vm_push(vm, vm->globals.values[idx]);
     NEXT();
   }
   
