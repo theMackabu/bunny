@@ -54,10 +54,12 @@ int main(int argc, char** argv) {
   Bunny.fn(mem, "info", fn_gc_info);
   Bunny.fn(mem, "collect", fn_gc_collect);
   
-  Bunny.compile(); if (debug) Bunny.debug();
+  if (!Bunny.compile()) { Bunny.free(); return EXIT_FAILURE; }
+  if (debug) Bunny.debug();
   
+  double vm_start = debug ? get_time_ms() : 0;
   Bunny.run();
-  Bunny.free();
-  
-  return EXIT_SUCCESS;
+  if (debug) printf("vm execution: %.3fms\n", get_time_ms() - vm_start);
+
+  Bunny.free(); return EXIT_SUCCESS;
 }

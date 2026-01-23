@@ -11,8 +11,24 @@ void run_vm(VM* vm) {
   int current_func_idx = -1;
   
   static void* dispatch[] = {
-    &&op_const, &&op_str_imm, &&op_loadk, &&op_load,
-    &&op_add, &&op_call, &&op_return, &&op_extern, &&op_halt
+    [OP_CONST] = &&op_const,
+    [OP_STR_IMM] = &&op_str_imm,
+    [OP_LOADK] = &&op_loadk,
+    [OP_LOAD] = &&op_load,
+    [OP_STORE] = &&op_store,
+    [OP_RESERVE] = &&op_reserve,
+    [OP_ADD] = &&op_add,
+    [OP_EQ] = &&op_eq,
+    [OP_LT] = &&op_lt,
+    [OP_GT] = &&op_gt,
+    [OP_LTEQ] = &&op_lteq,
+    [OP_GTEQ] = &&op_gteq,
+    [OP_JMP] = &&op_jmp,
+    [OP_JMP_FALSE] = &&op_jmp_false,
+    [OP_CALL] = &&op_call,
+    [OP_RETURN] = &&op_return,
+    [OP_EXTERN] = &&op_extern,
+    [OP_HALT] = &&op_halt
   };
   
   #define DISPATCH() goto *dispatch[vm->code[pc].op]
@@ -34,7 +50,7 @@ void run_vm(VM* vm) {
     }
     buf[len] = '\0';
     ObjString* obj = gc_string(vm, buf, len);
-    vm_push(vm, bunny_obj((Obj*)obj));
+    vm_push(vm, bunny_str(obj));
     NEXT();
   }
   
@@ -42,13 +58,13 @@ void run_vm(VM* vm) {
     if (current_func_idx >= 0) {
       Function* func = &vm->functions[current_func_idx];
       int idx = (int)vm->code[pc].operand;
-      char* str = (char*)(intptr_t)func->constants[idx].as.obj;
+      char* str = (char*)(uintptr_t)vdata(func->constants[idx]);
       ObjString* obj = gc_string(vm, str, strlen(str));
-      vm_push(vm, bunny_obj((Obj*)obj));
+      vm_push(vm, bunny_str(obj));
     } else {
       char* str = (char*)(intptr_t)vm->code[pc].operand;
       ObjString* obj = gc_string(vm, str, strlen(str));
-      vm_push(vm, bunny_obj((Obj*)obj));
+      vm_push(vm, bunny_str(obj));
     }
     NEXT();
   }
@@ -58,10 +74,77 @@ void run_vm(VM* vm) {
     NEXT();
   }
   
+  op_store: {
+    bunny_t val = vm_pop(vm);
+    vm->stack[fp + vm->code[pc].operand] = val;
+    NEXT();
+  }
+  
+  op_reserve: {
+    int slots = (int)vm->code[pc].operand;
+    for (int i = 0; i < slots; i++) {
+      vm_push(vm, bunny_nil());
+    }
+    NEXT();
+  }
+  
   op_add: {
     bunny_t b = vm_pop(vm);
     bunny_t a = vm_pop(vm);
-    vm_push(vm, bunny_num(bunny_as_int(a) + bunny_as_int(b)));
+    vm_push(vm, bunny_num(bunny_as_num(a) + bunny_as_num(b)));
+    NEXT();
+  }
+  
+  op_eq: {
+    bunny_t b = vm_pop(vm);
+    bunny_t a = vm_pop(vm);
+    vm_push(vm, bunny_bool(bunny_as_num(a) == bunny_as_num(b)));
+    NEXT();
+  }
+  
+  op_lt: {
+    bunny_t b = vm_pop(vm);
+    bunny_t a = vm_pop(vm);
+    vm_push(vm, bunny_bool(bunny_as_num(a) < bunny_as_num(b)));
+    NEXT();
+  }
+  
+  op_gt: {
+    bunny_t b = vm_pop(vm);
+    bunny_t a = vm_pop(vm);
+    vm_push(vm, bunny_bool(bunny_as_num(a) > bunny_as_num(b)));
+    NEXT();
+  }
+  
+  op_lteq: {
+    bunny_t b = vm_pop(vm);
+    bunny_t a = vm_pop(vm);
+    vm_push(vm, bunny_bool(bunny_as_num(a) <= bunny_as_num(b)));
+    NEXT();
+  }
+  
+  op_gteq: {
+    bunny_t b = vm_pop(vm);
+    bunny_t a = vm_pop(vm);
+    vm_push(vm, bunny_bool(bunny_as_num(a) >= bunny_as_num(b)));
+    NEXT();
+  }
+  
+  op_jmp: {
+    pc = (int)vm->code[pc].operand;
+    DISPATCH();
+  }
+  
+  op_jmp_false: {
+    bunny_t cond = vm_pop(vm);
+    int is_false = bunny_is_nil(cond) ||
+      (bunny_is_bool(cond) && !bunny_as_bool(cond)) ||
+      (bunny_is_num(cond) && bunny_as_num(cond) == 0);
+    
+    if (is_false) {
+      pc = (int)vm->code[pc].operand;
+      DISPATCH();
+    }
     NEXT();
   }
   

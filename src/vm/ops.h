@@ -90,6 +90,7 @@ static inline void emit(VM* vm, Opcode op, int64_t operand) {
 }
 
 int find_param(Function* func, const char* name) {
+  if (!func) return -1;
   range(i, func->params) if (strcmp(func->param_names[i], name) == 0) return func->params - 1 - i;
   return -1;
 }

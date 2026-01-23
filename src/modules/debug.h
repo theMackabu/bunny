@@ -25,7 +25,11 @@ static void ast_print(ASTNode* node, int indent) {
     [NODE_NUMBER] = &&ast_number,
     [NODE_STRING] = &&ast_string,
     [NODE_IDENT] = &&ast_ident,
-    [NODE_EXPR_STMT] = &&ast_expr_stmt
+    [NODE_EXPR_STMT] = &&ast_expr_stmt,
+    [NODE_IF] = &&ast_if,
+    [NODE_WHILE] = &&ast_while,
+    [NODE_VAR_DECL] = &&ast_var_decl,
+    [NODE_ASSIGN] = &&ast_assign
   };
 
   goto *dispatch[node->type];
@@ -89,14 +93,57 @@ static void ast_print(ASTNode* node, int indent) {
     return;
   }
 
+  ast_if: {
+    printf("If\n");
+    PRINT_CHILD(node->as.if_stmt.cond);
+    PRINT_CHILD(node->as.if_stmt.then_block);
+    if (node->as.if_stmt.else_block) PRINT_CHILD(node->as.if_stmt.else_block);
+    return;
+  }
+
+  ast_while: {
+    printf("While\n");
+    PRINT_CHILD(node->as.while_stmt.cond);
+    PRINT_CHILD(node->as.while_stmt.body);
+    return;
+  }
+
+  ast_var_decl: {
+    printf("VarDecl: %s%s\n", node->as.var_decl.is_const ? "const " : "let ", node->as.var_decl.name);
+    if (node->as.var_decl.init) PRINT_CHILD(node->as.var_decl.init);
+    return;
+  }
+
+  ast_assign: {
+    printf("Assign: %s\n", node->as.assign.name);
+    PRINT_CHILD(node->as.assign.value);
+    return;
+  }
+
   #undef PRINT_CHILD
   #undef PRINT_CHILDREN
 }
 
 static void print_bytecode(VM* vm) {
   static const char* names[] = {
-    "CONST", "STR_IMM", "LOADK", "LOAD",
-    "ADD", "CALL", "RETURN", "EXTERN", "HALT"
+    [OP_CONST] = "CONST",
+    [OP_STR_IMM] = "STR_IMM",
+    [OP_LOADK] = "LOADK",
+    [OP_LOAD] = "LOAD",
+    [OP_STORE] = "STORE",
+    [OP_RESERVE] = "RESERVE",
+    [OP_ADD] = "ADD",
+    [OP_EQ] = "EQ",
+    [OP_LT] = "LT",
+    [OP_GT] = "GT",
+    [OP_LTEQ] = "LTEQ",
+    [OP_GTEQ] = "GTEQ",
+    [OP_JMP] = "JMP",
+    [OP_JMP_FALSE] = "JMP_FALSE",
+    [OP_CALL] = "CALL",
+    [OP_RETURN] = "RETURN",
+    [OP_EXTERN] = "EXTERN",
+    [OP_HALT] = "HALT"
   };
   
   printf("\nbytecode:\n");

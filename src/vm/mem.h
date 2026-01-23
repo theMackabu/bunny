@@ -21,6 +21,7 @@ typedef struct {
 typedef enum {
   OBJ_STRING,
   OBJ_ARRAY,
+  OBJ_SLOTTED,
 } ObjType;
 
 typedef struct Obj {

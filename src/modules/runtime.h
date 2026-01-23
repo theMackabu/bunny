@@ -48,12 +48,20 @@ static inline Module* bunny_root(void) {
   return &rt->vm->root;
 }
 
-static inline void bunny_compile(void) {
+static inline int bunny_compile(void) {
   codegen_program(rt->vm, rt->ast);
+  if (rt->vm->error) {
+    fprintf(stderr, "compile error: %s\n", rt->vm->error); return 0;
+  }
+  return 1;
 }
 
-static inline void bunny_run(void) {
+static inline int bunny_run(void) {
   run_vm(rt->vm);
+  if (rt->vm->error) {
+    fprintf(stderr, "runtime error: %s\n", rt->vm->error); return 0;
+  }
+  return 1;
 }
 
 static inline void bunny_free(void) {
@@ -73,14 +81,14 @@ static const struct {
   Module* (*root)(void);
   Module* (*module)(Module* parent, const char* name);
   void (*fn)(Module* m, const char* name, cfunc_fn fn);
-  void (*compile)(void);
-  void (*run)(void);
+  int (*compile)(void);
+  int (*run)(void);
   void (*free)(void);
   void (*debug)(void);
   bunny_t (*call)(VM* vm, const char* path, bunny_t* args, int argc);
   bunny_t (*error)(VM* vm, const char* msg);
   bunny_t (*nil)(void);
-  bunny_t (*num)(int v);
+  bunny_t (*num)(double v);
   double *start_time;
 } Bunny = {
   .init = bunny_init,

@@ -7,27 +7,212 @@
 
 #include "vm/mem.h"
 
+#define INTERN_BUCKETS 1024
+
+typedef struct InternEntry {
+  uint64_t hash;
+  const char* str;
+  size_t len;
+  struct InternEntry* next;
+} InternEntry;
+
+static InternEntry* intern_buckets[INTERN_BUCKETS];
+
+static inline uint64_t intern_hash(const char* str, size_t len) {
+  uint64_t hash = 14695981039346656037ULL;
+  size_t i = 0;
+  for (; i + 8 <= len; i += 8) {
+    uint64_t word;
+    memcpy(&word, str + i, 8);
+    hash ^= word;
+    hash *= 1099511628211ULL;
+  }
+  for (; i < len; i++) {
+    hash ^= (uint8_t)str[i];
+    hash *= 1099511628211ULL;
+  }
+  return hash;
+}
+
+static const char* intern_string(Arena* a, const char* str, size_t len) {
+  uint64_t h = intern_hash(str, len);
+  uint32_t bucket = (uint32_t)(h & (INTERN_BUCKETS - 1));
+  
+  for (InternEntry* e = intern_buckets[bucket]; e; e = e->next) {
+    if (e->hash == h && e->len == len && memcmp(e->str, str, len) == 0) {
+      return e->str;
+    }
+  }
+  
+  InternEntry* entry = ARENA_NEW(a, InternEntry);
+  char* copy = ARENA_NEW_N(a, char, len + 1);
+  memcpy(copy, str, len);
+  copy[len] = '\0';
+  
+  entry->str = copy;
+  entry->len = len;
+  entry->hash = h;
+  entry->next = intern_buckets[bucket];
+  intern_buckets[bucket] = entry;
+  
+  return entry->str;
+}
+
+static const char* INTERN_FN = NULL;
+static const char* INTERN_RETURN = NULL;
+static const char* INTERN_IF = NULL;
+static const char* INTERN_ELSE = NULL;
+static const char* INTERN_WHILE = NULL;
+static const char* INTERN_LET = NULL;
+static const char* INTERN_CONST = NULL;
+static const char* INTERN_VOID = NULL;
+
+static void intern_init(Arena* a) {
+  if (INTERN_FN) return;
+  
+  INTERN_FN = intern_string(a, "fn", 2);
+  INTERN_RETURN = intern_string(a, "return", 6);
+  INTERN_IF = intern_string(a, "if", 2);
+  INTERN_ELSE = intern_string(a, "else", 4);
+  INTERN_WHILE = intern_string(a, "while", 5);
+  INTERN_LET = intern_string(a, "let", 3);
+  INTERN_CONST = intern_string(a, "const", 5);
+  INTERN_VOID = intern_string(a, "void", 4);
+}
+
 typedef enum {
   TOK_EOF = 0,
+  TOK_ERR,
   
   // keywords
   TOK_FN = 10,
   TOK_RETURN,
+  TOK_IF,
+  TOK_ELSE,
+  TOK_WHILE,
+  TOK_LET,
+  TOK_CONST,
+  TOK_VOID,
   
   // literals
-  TOK_IDENT = 20,
+  TOK_IDENT = 30,
   TOK_NUMBER,
   TOK_STRING,
   
   // delimiters
-  TOK_LPAREN = 30,
+  TOK_LPAREN = 40,
   TOK_RPAREN, TOK_LBRACE,
   TOK_RBRACE, TOK_COMMA,
   TOK_SEMICOLON, TOK_DOT,
   
   // operators
-  TOK_PLUS = 40
+  TOK_PLUS = 50,
+  TOK_EQ,
+  TOK_EQEQ,
+  TOK_LT,
+  TOK_GT,
+  TOK_LTEQ,
+  TOK_GTEQ,
 } TokenType;
+
+#define K(s, t) if (len == sizeof(s)-1 && memcmp(str, s, sizeof(s)-1) == 0) return t
+
+static TokenType parse_keyword(const char* str, size_t len) {
+  if (len == 0) return TOK_IDENT;
+  
+  switch (str[0]) {
+    case 'c':
+      K("const", TOK_CONST);
+      break;
+    case 'e':
+      K("else", TOK_ELSE);
+      break;
+    case 'f':
+      K("fn", TOK_FN);
+      break;
+    case 'i':
+      K("if", TOK_IF);
+      break;
+    case 'l':
+      K("let", TOK_LET);
+      break;
+    case 'r':
+      K("return", TOK_RETURN);
+      break;
+    case 'v':
+      K("void", TOK_VOID);
+      break;
+    case 'w':
+      K("while", TOK_WHILE);
+      break;
+  }
+  return TOK_IDENT;
+}
+
+#undef K
+
+enum {
+  C_OTHER = 0,
+  C_SPACE,      // ' ', '\t', '\r'
+  C_NEWLINE,    // '\n'
+  C_SLASH,      // '/' (potential comment start)
+};
+
+static const uint8_t char_class[128] = {
+  [' '] = C_SPACE, ['\t'] = C_SPACE, ['\r'] = C_SPACE,
+  ['\n'] = C_NEWLINE,
+  ['/'] = C_SLASH,
+};
+
+static int skiptonext(const char* code, int len, int pos, int* had_newline) {
+  const char* p = code + pos;
+  const char* end = code + len;
+  int saw_nl = 0;
+  
+  static void* dispatch[] = { &&L_OTHER, &&L_SPACE, &&L_NEWLINE, &&L_SLASH };
+  #define CLASSIFY(c) ((unsigned char)(c) < 128 ? char_class[(unsigned char)(c)] : C_OTHER)
+  
+  if (p >= end) goto L_DONE;
+  goto *dispatch[CLASSIFY(*p)];
+  
+L_SPACE:
+  p++;
+  if (p >= end) goto L_DONE;
+  goto *dispatch[CLASSIFY(*p)];
+  
+L_NEWLINE:
+  saw_nl = 1;
+  p++;
+  if (p >= end) goto L_DONE;
+  goto *dispatch[CLASSIFY(*p)];
+  
+L_SLASH:
+  if (p + 1 >= end) goto L_OTHER;
+  if (p[1] == '/') {
+    p += 2;
+    while (p < end && *p != '\n') p++;
+    if (p < end) { saw_nl = 1; p++; }
+    if (p >= end) goto L_DONE;
+    goto *dispatch[CLASSIFY(*p)];
+  }
+  if (p[1] == '*') {
+    p += 2;
+    while (p + 1 < end) {
+      if (*p == '*' && p[1] == '/') { p += 2; break; }
+      if (*p == '\n') saw_nl = 1;
+      p++;
+    }
+    if (p >= end) goto L_DONE;
+    goto *dispatch[CLASSIFY(*p)];
+  }
+  
+L_OTHER:
+L_DONE:
+  if (had_newline) *had_newline = saw_nl;
+  return (int)(p - code);
+  
+  #undef CLASSIFY
+}
 
 typedef struct {
   char* value;
@@ -35,10 +220,23 @@ typedef struct {
   TokenType type;
 } Token;
 
+static const uint8_t single_char_tok[128] = {
+  ['('] = TOK_LPAREN,
+  [')'] = TOK_RPAREN,
+  ['{'] = TOK_LBRACE,
+  ['}'] = TOK_RBRACE,
+  [','] = TOK_COMMA,
+  [';'] = TOK_SEMICOLON,
+  ['.'] = TOK_DOT,
+  ['+'] = TOK_PLUS,
+};
+
 typedef struct {
   const char* src;
   Arena* arena;
   int pos;
+  int len;
+  uint8_t consumed;
   Token current;
 } Lexer;
 
@@ -70,33 +268,43 @@ static void sb_append(StringBuilder* sb, const char* str) {
 }
 
 static void skip_whitespace(Lexer* lex) {
-  while (lex->src[lex->pos] && isspace(lex->src[lex->pos])) lex->pos++;
+  lex->pos = skiptonext(lex->src, lex->len, lex->pos, NULL);
 }
 
-static Token next_token(Lexer* lex) {
+static Token scan_token(Lexer* lex) {
   skip_whitespace(lex);
   Token tok = {0};
   
-  if (!lex->src[lex->pos]) {
+  if (lex->pos >= lex->len || !lex->src[lex->pos]) {
     tok.type = TOK_EOF;
     return tok;
   }
   
-  char c = lex->src[lex->pos];
+  unsigned char c = (unsigned char)lex->src[lex->pos];
   
-  if (isalpha(c)) {
+  if (c < 128 && single_char_tok[c]) {
+    tok.type = single_char_tok[c];
+    lex->pos++;
+    return tok;
+  }
+  
+  if (isalpha(c) || c == '_') {
     int start = lex->pos;
     while (isalnum(lex->src[lex->pos]) || lex->src[lex->pos] == '_') lex->pos++;
     int len = lex->pos - start;
     
-    tok.value = ARENA_NEW_N(lex->arena, char, len + 1);
-    memcpy(tok.value, &lex->src[start], len);
-    tok.value[len] = '\0';
+    tok.value = (char*)intern_string(lex->arena, &lex->src[start], len);
     
-    tok.type = TOK_IDENT;
-    if (len == 2 && tok.value[0] == 'f' && tok.value[1] == 'n') tok.type = TOK_FN;
-    else if (len == 6 && memcmp(tok.value, "return", 6) == 0) tok.type = TOK_RETURN;
+    if (tok.value == INTERN_FN) { tok.type = TOK_FN; return tok; }
+    if (tok.value == INTERN_RETURN) { tok.type = TOK_RETURN; return tok; }
+    if (tok.value == INTERN_IF) { tok.type = TOK_IF; return tok; }
+    if (tok.value == INTERN_ELSE) { tok.type = TOK_ELSE; return tok; }
+    if (tok.value == INTERN_WHILE) { tok.type = TOK_WHILE; return tok; }
+    if (tok.value == INTERN_LET) { tok.type = TOK_LET; return tok; }
+    if (tok.value == INTERN_CONST) { tok.type = TOK_CONST; return tok; }
+    if (tok.value == INTERN_VOID) { tok.type = TOK_VOID; return tok; }
     
+    tok.type = parse_keyword(tok.value, len);
     return tok;
   }
   
@@ -128,22 +336,77 @@ static Token next_token(Lexer* lex) {
     return tok;
   }
   
-  lex->pos++;
-  switch (c) {
-    case '(': tok.type = TOK_LPAREN; break;
-    case ')': tok.type = TOK_RPAREN; break;
-    case '{': tok.type = TOK_LBRACE; break;
-    case '}': tok.type = TOK_RBRACE; break;
-    case ',': tok.type = TOK_COMMA; break;
-    case ';': tok.type = TOK_SEMICOLON; break;
-    case '+': tok.type = TOK_PLUS; break;
-    case '.': tok.type = TOK_DOT; break;
+  if (c == '=') {
+    lex->pos++;
+    if (lex->pos < lex->len && lex->src[lex->pos] == '=') {
+      lex->pos++;
+      tok.type = TOK_EQEQ;
+    } else {
+      tok.type = TOK_EQ;
+    }
+    return tok;
   }
+  
+  if (c == '<') {
+    lex->pos++;
+    if (lex->pos < lex->len && lex->src[lex->pos] == '=') {
+      lex->pos++;
+      tok.type = TOK_LTEQ;
+    } else {
+      tok.type = TOK_LT;
+    }
+    return tok;
+  }
+  
+  if (c == '>') {
+    lex->pos++;
+    if (lex->pos < lex->len && lex->src[lex->pos] == '=') {
+      lex->pos++;
+      tok.type = TOK_GTEQ;
+    } else {
+      tok.type = TOK_GT;
+    }
+    return tok;
+  }
+  
+  tok.type = TOK_ERR;
+  lex->pos++;
+  
   return tok;
 }
 
+static Token next_token(Lexer* lex) {
+  if (!lex->consumed) return lex->current;
+  lex->consumed = 0;
+  lex->current = scan_token(lex);
+  return lex->current;
+}
+
 static void lexer_advance(Lexer* lex) {
-  lex->current = next_token(lex);
+  lex->consumed = 1;
+  next_token(lex);
+}
+
+static inline TokenType lexer_peek(Lexer* lex) {
+  return next_token(lex).type;
+}
+
+__attribute__((unused))
+static TokenType lexer_lookahead(Lexer* lex) {
+  int saved_pos = lex->pos;
+  Token saved = lex->current;
+  uint8_t saved_consumed = lex->consumed;
+  
+  lex->consumed = 1;
+  next_token(lex);
+  lex->consumed = 1;
+  Token ahead = next_token(lex);
+  
+  lex->pos = saved_pos;
+  lex->current = saved;
+  lex->consumed = saved_consumed;
+  
+  return ahead.type;
 }
 
 char* parse_qualified_name(Lexer* lex) {
@@ -166,10 +429,14 @@ char* parse_qualified_name(Lexer* lex) {
 }
 
 Lexer* lexer_create(Arena* a, const char* src) {
+  intern_init(a);
+  
   Lexer* lex = ARENA_NEW(a, Lexer);
   lex->src = src;
   lex->arena = a;
   lex->pos = 0;
+  lex->len = (int)strlen(src);
+  lex->consumed = 1;
   lex->current = next_token(lex);
   return lex;
 }

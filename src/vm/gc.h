@@ -169,7 +169,8 @@ static void work_free(GCWorkQueue* work) {
 static inline size_t gc_obj_size(Obj* obj) {
   static void* dispatch[] = {
     [OBJ_STRING] = &&size_string,
-    [OBJ_ARRAY] = &&size_array
+    [OBJ_ARRAY] = &&size_array,
+    [OBJ_SLOTTED] = &&size_slotted
   };
   goto *dispatch[obj->type];
   
@@ -177,9 +178,9 @@ static inline size_t gc_obj_size(Obj* obj) {
     ObjString* str = (ObjString*)obj;
     return sizeof(ObjString) + str->len + 1;
   }
-  size_array: {
-    return sizeof(ObjArray);
-  }
+  
+  size_array: return sizeof(ObjArray);
+  size_slotted: return sizeof(ObjSlotted);
 }
 
 static void* gc_heap_alloc(GCContext* ctx, size_t size) {
@@ -193,9 +194,19 @@ static void* gc_heap_alloc(GCContext* ctx, size_t size) {
 static Obj* gc_copy_obj(GCContext* ctx, Obj* old);
 
 static bunny_t gc_update_val(GCContext* ctx, bunny_t val) {
-  if (val.type != VAL_OBJ || !val.as.obj) return val;
-  Obj* new_obj = gc_copy_obj(ctx, val.as.obj);
-  return new_obj ? bunny_obj(new_obj) : bunny_nil();
+  if (!is_heap_type(val)) return val;
+  uint8_t t = vtype(val);
+  
+  Obj* obj = bunny_as_obj(val);
+  if (!obj) return val;
+  
+  Obj* new_obj = gc_copy_obj(ctx, obj);
+  if (!new_obj) return bunny_nil();
+  
+  if (t == T_STR) return bunny_str((ObjString*)new_obj);
+  if (t == T_ARR) return bunny_arr((ObjArray*)new_obj);
+  
+  return bunny_obj(new_obj);
 }
 
 static Obj* gc_copy_obj(GCContext* ctx, Obj* old) {
@@ -224,7 +235,8 @@ static void gc_process_obj(GCContext* ctx, Obj* old) {
   
   static void* dispatch[] = {
     [OBJ_STRING] = &&done,
-    [OBJ_ARRAY] = &&process_array
+    [OBJ_ARRAY] = &&process_array,
+    [OBJ_SLOTTED] = &&process_slotted
   };
   goto *dispatch[old->type];
   
@@ -236,6 +248,17 @@ static void gc_process_obj(GCContext* ctx, Obj* old) {
       new_arr->items = malloc(sizeof(bunny_t) * old_arr->cap);
       range(i, old_arr->count) {
         new_arr->items[i] = gc_update_val(ctx, old_arr->items[i]);
+      }
+    }
+    goto done;
+  }
+  
+  process_slotted: {
+    ObjSlotted* old_s = (ObjSlotted*)old;
+    ObjSlotted* new_s = (ObjSlotted*)new_obj;
+    range(i, MAX_SLOTS) {
+      if (old_s->slot_mask & (1u << i)) {
+        new_s->slots[i] = gc_update_val(ctx, old_s->slots[i]);
       }
     }
   }
@@ -349,12 +372,23 @@ static inline void gc_maybe_collect(VM* vm) {
   }
 }
 
-static inline uint32_t hash_string(const char* chars, size_t len) {
-  uint32_t hash = 2166136261u;
-  for (size_t i = 0; i < len; i++) {
-    hash ^= (uint8_t)chars[i];
-    hash *= 16777619;
+// FNV-1a 64-bit hash with 8-byte word processing
+static inline uint64_t hash_string(const char* chars, size_t len) {
+  uint64_t hash = 14695981039346656037ULL;
+  size_t i = 0;
+  
+  for (; i + 8 <= len; i += 8) {
+    uint64_t word;
+    memcpy(&word, chars + i, 8);
+    hash ^= word;
+    hash *= 1099511628211ULL;
   }
+  
+  for (; i < len; i++) {
+    hash ^= (uint8_t)chars[i];
+    hash *= 1099511628211ULL;
+  }
+  
   return hash;
 }
 
@@ -371,10 +405,10 @@ static inline void strtab_free(StringTable* t) {
   t->cap = 0;
 }
 
-static inline ObjString* strtab_find(StringTable* t, const char* chars, size_t len, uint32_t hash) {
+static inline ObjString* strtab_find(StringTable* t, const char* chars, size_t len, uint64_t hash) {
   if (t->count == 0) return NULL;
   
-  uint32_t idx = hash & (t->cap - 1);
+  uint32_t idx = (uint32_t)(hash & (t->cap - 1));
   for (;;) {
     ObjString* entry = t->entries[idx];
     if (!entry) return NULL;
@@ -392,7 +426,7 @@ static inline void strtab_grow(StringTable* t) {
   for (int i = 0; i < t->cap; i++) {
     ObjString* entry = t->entries[i];
     if (!entry) continue;
-    uint32_t idx = entry->hash & (new_cap - 1);
+    uint32_t idx = (uint32_t)(entry->hash & (new_cap - 1));
     while (new_entries[idx]) idx = (idx + 1) & (new_cap - 1);
     new_entries[idx] = entry;
   }
@@ -405,14 +439,14 @@ static inline void strtab_grow(StringTable* t) {
 static inline void strtab_add(StringTable* t, ObjString* str) {
   if (t->count + 1 > t->cap * 0.75) strtab_grow(t);
   
-  uint32_t idx = str->hash & (t->cap - 1);
+  uint32_t idx = (uint32_t)(str->hash & (t->cap - 1));
   while (t->entries[idx]) idx = (idx + 1) & (t->cap - 1);
   t->entries[idx] = str;
   t->count++;
 }
 
 static inline ObjString* gc_string(VM* vm, const char* chars, size_t len) {
-  uint32_t hash = hash_string(chars, len);
+  uint64_t hash = hash_string(chars, len);
   
   ObjString* interned = strtab_find(&vm->strings, chars, len, hash);
   if (interned) return interned;
