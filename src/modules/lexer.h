@@ -136,6 +136,7 @@ typedef enum {
   TOK_MINUS,
   TOK_STAR,
   TOK_SLASH,
+  TOK_PERCENT,
   
   // comparison operators
   TOK_EQEQ,
@@ -158,7 +159,7 @@ typedef enum {
   TOK_EQ,
 } TokenType;
 
-#define IS_BINARY_OP(t)      ((t) >= TOK_PLUS && (t) <= TOK_SLASH)
+#define IS_BINARY_OP(t)      ((t) >= TOK_PLUS && (t) <= TOK_PERCENT)
 #define IS_COMPARISON_OP(t)  ((t) >= TOK_EQEQ && (t) <= TOK_GTEQ)
 #define IS_COMPOUND_ASSIGN(t) ((t) >= TOK_PLUSEQ && (t) <= TOK_SLASHEQ)
 #define IS_INCDEC(t)         ((t) >= TOK_PLUSPLUS && (t) <= TOK_MINUSMINUS)
@@ -457,6 +458,12 @@ static Token scan_token(Lexer* lex) {
     } else {
       tok.type = TOK_SLASH;
     }
+    return tok;
+  }
+  
+  if (c == '%') {
+    lex->pos++;
+    tok.type = TOK_PERCENT;
     return tok;
   }
   

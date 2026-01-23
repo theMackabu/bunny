@@ -151,6 +151,7 @@ static void codegen_expr(VM* vm, ASTNode* node, Function* current_func, Locals* 
       case '-': emit(vm, OP_SUB, 0); break;
       case '*': emit(vm, OP_MUL, 0); break;
       case '/': emit(vm, OP_DIV, 0); break;
+      case '%': emit(vm, OP_MOD, 0); break;
       case '=': emit(vm, OP_EQ, 0); break;
       case '<': emit(vm, OP_LT, 0); break;
       case '>': emit(vm, OP_GT, 0); break;

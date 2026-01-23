@@ -217,6 +217,7 @@ static void print_bytecode(VM* vm) {
     [OP_SUB] = "SUB",
     [OP_MUL] = "MUL",
     [OP_DIV] = "DIV",
+    [OP_MOD] = "MOD",
     [OP_EQ] = "EQ",
     [OP_LT] = "LT",
     [OP_GT] = "GT",

@@ -1,6 +1,7 @@
 #ifndef VM_RUN_H
 #define VM_RUN_H
 
+#include <math.h>
 #include "types.h"
 #include "stack.h"
 #include "gc.h"
@@ -30,6 +31,7 @@ void run_vm(VM* vm) {
     [OP_SUB] = &&op_sub,
     [OP_MUL] = &&op_mul,
     [OP_DIV] = &&op_div,
+    [OP_MOD] = &&op_mod,
     [OP_EQ] = &&op_eq,
     [OP_LT] = &&op_lt,
     [OP_GT] = &&op_gt,
@@ -144,6 +146,18 @@ void run_vm(VM* vm) {
       goto op_halt;
     }
     vm_push(vm, bunny_num(bunny_as_num(a) / divisor));
+    NEXT();
+  }
+  
+  op_mod: {
+    bunny_t b = vm_pop(vm);
+    bunny_t a = vm_pop(vm);
+    double divisor = bunny_as_num(b);
+    if (divisor == 0) {
+      rt_error(vm, pc, "modulo by zero");
+      goto op_halt;
+    }
+    vm_push(vm, bunny_num(fmod(bunny_as_num(a), divisor)));
     NEXT();
   }
   

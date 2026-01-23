@@ -196,15 +196,16 @@ static char compound_op_char(TokenType t) {
 
 static char op_char(TokenType t) {
   switch (t) {
-    case TOK_PLUS:  return '+';
-    case TOK_MINUS: return '-';
-    case TOK_STAR:  return '*';
-    case TOK_SLASH: return '/';
-    case TOK_EQEQ:  return '=';
-    case TOK_LT:    return '<';
-    case TOK_GT:    return '>';
-    case TOK_LTEQ:  return 'l';
-    case TOK_GTEQ:  return 'g';
+    case TOK_PLUS:    return '+';
+    case TOK_MINUS:   return '-';
+    case TOK_STAR:    return '*';
+    case TOK_SLASH:   return '/';
+    case TOK_PERCENT: return '%';
+    case TOK_EQEQ:    return '=';
+    case TOK_LT:      return '<';
+    case TOK_GT:      return '>';
+    case TOK_LTEQ:    return 'l';
+    case TOK_GTEQ:    return 'g';
     default: return 0;
   }
 }

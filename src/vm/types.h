@@ -17,6 +17,7 @@ typedef enum {
   OP_SUB,
   OP_MUL,
   OP_DIV,
+  OP_MOD,
   OP_EQ,
   OP_LT,
   OP_GT,
@@ -433,7 +434,7 @@ static void bunny_to_string_impl(BunnyStr* s, bunny_t val) {
     double d = tod(val);
     if (d == (int)d) bstr_append_int(s, (int)d); else {
       char buf[32];
-      snprintf(buf, sizeof(buf), "%g", d);
+      snprintf(buf, sizeof(buf), "%.15g", d);
       bstr_append(s, buf);
     }
     return;
