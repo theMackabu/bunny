@@ -1,5 +1,5 @@
 const iterations = 200000;
-std.io.println("Iteration count:", iterations);
+console.log("Iteration count:", iterations);
 
 let result = 0;
 
@@ -7,5 +7,5 @@ while (result < iterations) {
   result++;
 }
 
-std.io.println("simple add:", result);
-std.io.println("Done!");
+console.log("simple add:", result);
+console.log("Done!");

@@ -1,32 +1,32 @@
 let a = 10;
 let b = 3;
 
-std.io.println(`${a} + ${b} = ${a + b}`);
-std.io.println(`${a} - ${b} = ${a - b}`);
-std.io.println(`${a} * ${b} = ${a * b}`);
-std.io.println(`${a} / ${b} = ${a / b}`);
+console.log(`${a} + ${b} = ${a + b}`);
+console.log(`${a} - ${b} = ${a - b}`);
+console.log(`${a} * ${b} = ${a * b}`);
+console.log(`${a} / ${b} = ${a / b}`);
 
 let counter = 0;
 counter++;
 counter++;
 counter++;
-std.io.println(`counter after 3x increment: ${counter}`);
+console.log(`counter after 3x increment: ${counter}`);
 
 counter--;
-std.io.println(`counter after decrement: ${counter}`);
+console.log(`counter after decrement: ${counter}`);
 
 let x = 10;
 x += 5;
-std.io.println(`x += 5: ${x}`);
+console.log(`x += 5: ${x}`);
 
 x -= 3;
-std.io.println(`x -= 3: ${x}`);
+console.log(`x -= 3: ${x}`);
 
 x *= 2;
-std.io.println(`x *= 2: ${x}`);
+console.log(`x *= 2: ${x}`);
 
 x /= 4;
-std.io.println(`x /= 4: ${x}`);
+console.log(`x /= 4: ${x}`);
 
 let sum = 0;
 let i = 1;
@@ -34,4 +34,4 @@ while (i <= 5) {
   sum += i;
   i++;
 }
-std.io.println(`sum of 1..5 = ${sum}`);
+console.log(`sum of 1..5 = ${sum}`);

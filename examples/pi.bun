@@ -14,4 +14,4 @@ while (i < iterations) {
 
 let result = pi * 4;
 
-std.io.println(`Pi (${iterations}) ≈ ${result}`);
+console.log(`Pi (${iterations}) ≈ ${result}`);

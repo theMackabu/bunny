@@ -4,15 +4,7 @@
 #include "runtime.h"
 #include "vm/gc.h"
 
-bunny_t fn_print(VM* vm, bunny_t* args, int argc) {
-  each_arg(i, args, argc) {
-    if (i > 0) printf(" ");
-    printf("%s", bunny_to_string(&vm->arena, args[i]));
-  }
-  return Bunny.nil();
-}
-
-bunny_t fn_println(VM* vm, bunny_t* args, int argc) {
+bunny_t console_log(VM* vm, bunny_t* args, int argc) {
   each_arg(i, args, argc) {
     if (i > 0) printf(" ");
     printf("%s", bunny_to_string(&vm->arena, args[i]));

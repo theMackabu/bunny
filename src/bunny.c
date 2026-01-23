@@ -42,21 +42,21 @@ int main(int argc, char** argv) {
   size_t len; char *source = read_file(filepath, &len);
   if (!source) return die("error: could not open '%s'", filepath);
   
-  Module* root = Bunny.init(source);  
-  
-  Module* std = Bunny.module(root, "std");
-  Module* io = Bunny.module(std, "io");
-  
-  Bunny.fn(io, "print", fn_print);
-  Bunny.fn(io, "println", fn_println);
-  
+  Module* root = Bunny.init(source);
+  Bunny.global("this", Bunny.module_obj(root));
+
+  Module* std = Bunny.module(root, "Bunny");
   Module* mem = Bunny.module(std, "mem");
+  
   Bunny.fn(mem, "stress", fn_stress_gc);
   Bunny.fn(mem, "info", fn_gc_info);
   Bunny.fn(mem, "collect", fn_gc_collect);
+
+  Module* console = Bunny.module(root, "console");
+  Bunny.fn(console, "log", console_log);
   
-  Bunny.global("global", Bunny.module_obj(root));
-  Bunny.global("std", Bunny.module_obj(std));
+  Bunny.global("console", Bunny.module_obj(console));
+  Bunny.global("Bunny", Bunny.module_obj(std));
   
   if (!Bunny.compile()) { Bunny.free(); return EXIT_FAILURE; }
   if (debug) Bunny.debug();

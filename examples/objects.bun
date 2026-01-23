@@ -1,13 +1,13 @@
-const obj = { name: "bunny", version: 1 };
-std.io.println(`obj = ${obj}`);
-std.io.println(`obj.name = ${obj.name}`);
-std.io.println(`obj.version = ${obj.version}`);
+const obj = { name: 'bunny', version: 1 };
+console.log(`obj = ${obj}`);
+console.log(`obj.name = ${obj.name}`);
+console.log(`obj.version = ${obj.version}`);
 
-obj.author = "themackabu";
-std.io.println(`after adding author: ${obj}`);
+obj.author = 'themackabu';
+console.log(`after adding author: ${obj}`);
 
-const info = std.mem.info();
-std.io.println(`mem info: ${info}`);
-std.io.println(`bytes: ${info.bytes}, objects: ${info.objects}`);
+const info = Bunny.mem.info();
+console.log(`mem info: ${info}`);
+console.log(`bytes: ${info.bytes}, objects: ${info.objects}`);
 
-std.io.println(`global: ${global}`);
+console.log(`this: ${this}`);

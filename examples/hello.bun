@@ -3,5 +3,5 @@ function add(a, b) {
   return a + b;
 }
 
-std.io.println('Hello world!');
-std.io.println(add(5, 10));
+console.log('Hello world!');
+console.log(add(5, 10));

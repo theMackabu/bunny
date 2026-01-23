@@ -1,13 +1,13 @@
-std.io.println(std.mem.info());
+console.log(Bunny.mem.info());
 
-std.io.println(std.mem.stress(1000, 100));
-std.io.println(std.mem.info());
+console.log(Bunny.mem.stress(1000, 100));
+console.log(Bunny.mem.info());
 
-std.io.println(std.mem.stress(5000, 50));
-std.io.println(std.mem.info());
+console.log(Bunny.mem.stress(5000, 50));
+console.log(Bunny.mem.info());
 
-std.io.println(std.mem.stress(10000, 25));
-std.io.println(std.mem.info());
+console.log(Bunny.mem.stress(10000, 25));
+console.log(Bunny.mem.info());
 
-std.io.println(std.mem.collect());
-std.io.println(std.mem.info());
+console.log(Bunny.mem.collect());
+console.log(Bunny.mem.info());

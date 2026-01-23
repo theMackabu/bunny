@@ -1,20 +1,23 @@
-std.io.println(`before: ${std.mem.info()}`);
+console.log(`before: ${Bunny.mem.info()}`);
 
 let arr = [10, 20, 30, 40, 50];
 let i = 0;
 
 while (i < arr.length) {
-  std.io.println(`arr[${i}] = ${arr[i]}`);
+  console.log(`arr[${i}] = ${arr[i]}`);
   i++;
 }
 
 arr[2] = 99;
-std.io.println(`modified arr: ${arr}`);
+console.log(`modified arr: ${arr}`);
 
-let msg = "hello";
-std.io.println(`"${msg}".length = ${msg.length}`);
+let msg = 'hello';
+console.log(`"${msg}".length = ${msg.length}`);
 
-let nested = [[1, 2], [3, 4]];
-std.io.println(`nested[0][1] = ${nested[0][1]}`);
+let nested = [
+  [1, 2],
+  [3, 4]
+];
 
-std.io.println(`after: ${std.mem.info()}`);
+console.log(`nested[0][1] = ${nested[0][1]}`);
+console.log(`after: ${Bunny.mem.info()}`);

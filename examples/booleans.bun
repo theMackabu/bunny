@@ -1,37 +1,37 @@
 let active = true;
 let disabled = false;
 
-std.io.println(`active = ${active}`);
-std.io.println(`disabled = ${disabled}`);
+console.log(`active = ${active}`);
+console.log(`disabled = ${disabled}`);
 
 if (active) {
-  std.io.println(`active is ${active}`);
+  console.log(`active is ${active}`);
 }
 
 if (disabled) {
-  std.io.println(`disabled is ${disabled}`);
+  console.log(`disabled is ${disabled}`);
 } else {
-  std.io.println(`disabled is ${disabled}`);
+  console.log(`disabled is ${disabled}`);
 }
 
 let x = 10;
 let y = 5;
 
 let greater = x > y;
-std.io.println(`${x} > ${y} = ${greater}`);
+console.log(`${x} > ${y} = ${greater}`);
 
 let equal = x == y;
-std.io.println(`${x} == ${y} = ${equal}`);
+console.log(`${x} == ${y} = ${equal}`);
 
 function isPositive(n) {
   return n > 0;
 }
 
-std.io.println(`isPositive(42) = ${isPositive(42)}`);
-std.io.println(`isPositive(0) = ${isPositive(0)}`);
+console.log(`isPositive(42) = ${isPositive(42)}`);
+console.log(`isPositive(0) = ${isPositive(0)}`);
 
 let flags = [true, false, true];
-std.io.println(`flags = ${flags}`);
+console.log(`flags = ${flags}`);
 
 let config = { enabled: true, debug: false };
-std.io.println(`config = ${config}`);
+console.log(`config = ${config}`);

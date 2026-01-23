@@ -1,22 +1,22 @@
 let name = "World";
-std.io.println(`Hello, ${name}!`);
+console.log(`Hello, ${name}!`);
 
 let a = 5;
 let b = 10;
 
-std.io.println(`${a} + ${b} = ${a + b}`);
-std.io.println(`Just a plain string`);
+console.log(`${a} + ${b} = ${a + b}`);
+console.log(`Just a plain string`);
 
 let x = 1;
 let y = 2;
 let z = 3;
 
-std.io.println(`x=${x}, y=${y}, z=${z}`);
-std.io.println(`Result: ${5 * 10}`);
+console.log(`x=${x}, y=${y}, z=${z}`);
+console.log(`Result: ${5 * 10}`);
 
 let arr = [1, 2, 3];
 let obj = {foo: "bar"};
-std.io.println(`arr=${arr}, obj=${obj}`);
+console.log(`arr=${arr}, obj=${obj}`);
 
-std.io.println(`Line1\nLine2\tTabbed`);
-std.io.println(`Escaped: \`backtick\` and \$dollar`);
+console.log(`Line1\nLine2\tTabbed`);
+console.log(`Escaped: \`backtick\` and \$dollar`);
